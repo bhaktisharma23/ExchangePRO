@@ -23,10 +23,30 @@ matched by a custom Java matching engine, and track their portfolio and profit/l
 | 6 | Kafka, Redis, transactional outbox | ✅ Complete |
 | 7 | React trading interface | ✅ Complete |
 | 8 | Real-time multi-user trading | ✅ Complete |
-| 9 | Administration, security, production engineering | ⏳ Next |
-| 10 | Final integration, testing, documentation | — |
+| 9 | Administration, security, production engineering | ✅ Complete |
+| 10 | Final integration, testing, documentation | ⏳ Next |
 
 ## What works today
+
+**Phase 9 — administration, security, production engineering** (details: [operations guide](docs/OPERATIONS.md),
+[security review](docs/SECURITY_REVIEW.md))
+
+- **Admin dashboard** (`/admin`, ADMIN only): system overview (component health, engine, outbox, WebSocket
+  sessions, activity today, JVM), ledger reconciliation, users (search, disable/enable: immediate sign-out
+  everywhere), instruments (halt/resume trading), all orders and trades with filters, audit log.
+- **Observability:** Prometheus endpoint (HTTP Basic), Prometheus + Grafana in Docker Compose with a provisioned
+  dashboard, custom metrics (order latency histogram, outbox, consumers, dead letters, WebSocket, rate limits),
+  JSON (ECS) logs with correlation ids.
+- **Hardening:** security headers (CSP, frame denial, no-referrer, permissions policy), refresh endpoint
+  rate-limited, disabled users blocked immediately, trusted-proxy handling for client IPs, API docs switchable off,
+  hourly clean-up of expired sessions and old de-duplication records, index review (V7).
+- **Deployment:** Dockerfiles for backend (layered jar, non-root, JRE) and frontend (nginx, security headers, API and
+  WebSocket proxy); `docker compose --profile app --profile monitoring up -d --build` runs everything (verified).
+- **CI:** GitHub Actions (backend verify, frontend audit/lint/typecheck/test/build, compose validation, image builds).
+- **Backups:** `scripts/backup-db.sh` / `restore-db.sh` (verified round trip).
+- **Load test:** k6 script; 13,143 requests in 2 min, 0 errors, order placement p95 198 ms on the dev laptop.
+- **Not production-ready** (see the security review §10): no TLS, single Kafka broker, `.env` secrets, no MFA,
+  single-instance WebSocket broker.
 
 **Phase 8 — real-time, multi-user**
 
@@ -265,6 +285,18 @@ curl -X POST http://localhost:8080/api/v1/orders   -H "Authorization: Bearer $TO
 Rejections that depend on the account (`INSUFFICIENT_FUNDS`, `INSUFFICIENT_SHARES`, `NO_LIQUIDITY`) return
 `201` with `status: REJECTED` and a `rejectReason`; invalid input returns `422 INVALID_ORDER` with a `reason`.
 
+### Phase 9: administration and operations
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/v1/admin/system` | ADMIN | Health, engine, outbox, sessions, activity, runtime |
+| GET | `/api/v1/admin/users?query=` | ADMIN | Search users |
+| PATCH | `/api/v1/admin/users/{id}` `{"enabled": false}` | ADMIN | Disable / enable (audited) |
+| GET / PATCH | `/api/v1/admin/instruments[/{symbol}]` `{"tradingEnabled": false}` | ADMIN | Halt / resume trading (audited) |
+| GET | `/api/v1/admin/orders?symbol=&status=&trader=` | ADMIN | All orders |
+| GET | `/api/v1/admin/trades?symbol=` | ADMIN | All trades with buyer and seller |
+| GET | `/actuator/prometheus` | Basic `prometheus:${PROMETHEUS_SCRAPE_PASSWORD}` | Metrics for Prometheus |
+
 ### Phase 8: real-time and ranking
 
 | Kind | Destination / path | Who | Content |
@@ -351,6 +383,13 @@ repository-root `.env` file. Docker Compose reads `.env` automatically.
 | `REDIS_PASSWORD` | _(required for Compose)_ | Compose + Backend | Redis password |
 | `RATE_LIMIT_ENABLED` | `true` | Backend | Turn rate limiting off (e.g. load tests) |
 | `OUTBOX_RELAY_ENABLED` | `true` | Backend | Publish outbox events to Kafka |
+| `JWT_SECRET` (Compose) | _(required for `--profile app`)_ | Compose | Passed to the backend container |
+| `BACKEND_PORT` / `FRONTEND_PORT` | `8180` / `8088` | Compose | Host ports of the containerized app |
+| `API_DOCS_ENABLED` | `true` (`false` in Compose) | Backend | Swagger UI and `/v3/api-docs` |
+| `FORWARD_HEADERS_STRATEGY` | `none` (`native` in Compose) | Backend | Trust `X-Forwarded-For` from private-network proxies |
+| `PROMETHEUS_SCRAPE_PASSWORD` | _(empty = disabled)_ | Backend + Prometheus | Basic-auth password of `/actuator/prometheus` |
+| `GRAFANA_ADMIN_PASSWORD` | _(required for `--profile monitoring`)_ | Grafana | Grafana `admin` password |
+| `SPRING_PROFILES_ACTIVE=json-logs` | _(off)_ | Backend | JSON (ECS) log lines |
 | `MARKET_DATA_MODE` | `SIMULATION` | Backend | `SIMULATION` only; `REAL` is refused at startup until a licensed provider exists |
 | `VITE_DEV_BACKEND_URL` | `http://localhost:8080` | Frontend (dev) | Target of the Vite dev proxy |
 | `VITE_API_BASE_URL` | _(empty = same origin)_ | Frontend | Absolute API base URL for production builds |
@@ -427,19 +466,15 @@ The development budget is ₹0, and market data is licensed. Therefore:
 - Leaderboard returns are recomputed every 30 s; display names are visible to other users on it.
 - Order and preference settings ("confirm orders", default order type) are stored per browser, not per account.
 
-- Login rate limiting is per IP only (no per-account lockout); behind a reverse proxy every user shares the
-  proxy's IP until trusted proxy headers are configured (Phase 9).
+- Login rate limiting is per IP only (no per-account lockout). Behind a reverse proxy set
+  `FORWARD_HEADERS_STRATEGY=native` (the Compose deployment does).
+- `processed_events` rows are purged after 30 days; the market maker's finished orders are never archived.
 - Event delivery is at-least-once, not exactly-once: consumers are idempotent instead. Only one outbox relay
   should run per database to keep strict publication order (a second one is safe but may reorder events).
-- `BalanceUpdated` and `TradeExecuted` events have no consumer yet (real-time portfolio and leaderboard use them
-  in Phase 8). `processed_events` rows are not purged yet.
 - Kafka runs as a single broker with replication factor 1 (development setup); Redis has no persistence
   (it only holds caches and counters).
-- Expired/revoked refresh-token rows are not purged automatically yet (scheduled cleanup planned for Phase 9).
-- Disabling a user blocks login and refresh immediately, but an already-issued access token stays valid for up to
-  15 minutes (inherent to stateless JWTs).
 - There is no password-change or password-reset flow (no e-mail service on a ₹0 budget).
-- No GitHub Actions CI yet (Phase 9).
+- The GitHub Actions workflow is validated locally (actionlint) but has not run on GitHub before your first push.
 
 ## License
 

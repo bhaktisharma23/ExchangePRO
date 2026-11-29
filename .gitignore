@@ -23,3 +23,6 @@ frontend/coverage/
 !.vscode/extensions.json
 .DS_Store
 Thumbs.db
+
+# Database backups (scripts/backup-db.sh)
+backups/

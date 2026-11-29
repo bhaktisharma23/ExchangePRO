@@ -33,6 +33,7 @@ public class WebSocketSessionRegistry implements WebSocketHandlerDecoratorFactor
     private static final Logger log = LoggerFactory.getLogger(WebSocketSessionRegistry.class);
     /** Custom close code (4000-4999 are reserved for applications): "token expired, reconnect". */
     public static final CloseStatus TOKEN_EXPIRED = new CloseStatus(4001, "Access token expired");
+    public static final CloseStatus ACCOUNT_DISABLED = new CloseStatus(4003, "Account disabled");
 
     private final Map<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
     private final Map<String, Instant> openedAt = new ConcurrentHashMap<>();
@@ -79,6 +80,22 @@ public class WebSocketSessionRegistry implements WebSocketHandlerDecoratorFactor
             if (expired && session.isOpen()) {
                 try {
                     session.close(TOKEN_EXPIRED);
+                    closed++;
+                } catch (IOException ex) {
+                    log.debug("Could not close WebSocket session {}: {}", session.getId(), ex.getMessage());
+                }
+            }
+        }
+        return closed;
+    }
+
+    /** Closes every connection of one user (an administrator disabled the account). */
+    public int closeSessionsOfUser(java.util.UUID userId) {
+        int closed = 0;
+        for (WebSocketSession session : sessions.values()) {
+            if (userId.equals(session.getAttributes().get(WebSocketAuthInterceptor.USER_ID_ATTRIBUTE)) && session.isOpen()) {
+                try {
+                    session.close(ACCOUNT_DISABLED);
                     closed++;
                 } catch (IOException ex) {
                     log.debug("Could not close WebSocket session {}: {}", session.getId(), ex.getMessage());

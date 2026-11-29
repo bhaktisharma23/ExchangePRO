@@ -126,6 +126,9 @@ public class MarketMakerService {
         if (quote == null || rules == null || quote.bid() == null || quote.ask() == null) {
             return; // no price yet: nothing sensible to quote
         }
+        if (!instruments.isTradingEnabled(symbol)) {
+            return; // halted by an administrator: quotes stay as they are until trading resumes
+        }
         List<Target> targets = targets(quote, rules);
         UUID accountId = account.getId();
         UUID actor = account.getUserId();

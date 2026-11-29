@@ -44,6 +44,7 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(WebSocketAuthInterceptor.class);
     static final String EXPIRES_AT_ATTRIBUTE = "exchangepro.tokenExpiresAt";
+    static final String USER_ID_ATTRIBUTE = "exchangepro.userId";
 
     private final JwtDecoder jwtDecoder;
     private final UserService users;
@@ -113,6 +114,7 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
         Map<String, Object> attributes = accessor.getSessionAttributes();
         if (attributes != null) {
             attributes.put(EXPIRES_AT_ATTRIBUTE, expiresAt);
+            attributes.put(USER_ID_ATTRIBUTE, userId);
         }
         meters.counter("exchangepro.websocket.connects", "outcome", "accepted").increment();
     }

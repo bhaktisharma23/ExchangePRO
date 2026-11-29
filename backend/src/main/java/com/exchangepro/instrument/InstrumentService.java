@@ -4,7 +4,9 @@ import com.exchangepro.common.error.ResourceNotFoundException;
 import java.util.List;
 import java.util.Locale;
 import com.exchangepro.infrastructure.redis.CacheConfig;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -14,9 +16,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class InstrumentService {
 
     private final InstrumentRepository repository;
+    /** This bean through its proxy, so internal calls still use the cache. */
+    private final org.springframework.beans.factory.ObjectProvider<InstrumentService> proxied;
 
-    public InstrumentService(InstrumentRepository repository) {
+    public InstrumentService(InstrumentRepository repository,
+                             org.springframework.beans.factory.ObjectProvider<InstrumentService> proxied) {
         this.repository = repository;
+        this.proxied = proxied;
+    }
+
+    private InstrumentService self() {
+        InstrumentService p = proxied.getIfAvailable();
+        return p != null ? p : this;
     }
 
     /** Symbols are stored upper-case; user input is normalised the same way. */
@@ -46,6 +57,13 @@ public class InstrumentService {
     }
 
     @Cacheable(CacheConfig.SECTORS)
+    /** Admin: every instrument including inactive ones, with its trading state. */
+    @Transactional(readOnly = true)
+    public List<InstrumentResponse> allInstruments() {
+        return repository.findAll(org.springframework.data.domain.Sort.by("symbol")).stream()
+                .map(InstrumentResponse::from).toList();
+    }
+
     @Transactional(readOnly = true)
     public List<String> sectors() {
         return repository.findActiveSectors();
@@ -58,6 +76,23 @@ public class InstrumentService {
     }
 
     @Cacheable(CacheConfig.ACTIVE_INSTRUMENTS)
+    /** Admin: halt or resume trading. Evicts the cached copies so every instance sees the change at once. */
+    @Caching(evict = {
+            @CacheEvict(cacheNames = CacheConfig.INSTRUMENT, key = "T(com.exchangepro.instrument.InstrumentService).normalizeSymbol(#symbol)"),
+            @CacheEvict(cacheNames = CacheConfig.ACTIVE_INSTRUMENTS, allEntries = true)})
+    @Transactional
+    public InstrumentResponse setTradingEnabled(String symbol, boolean enabled) {
+        Instrument instrument = load(symbol);
+        instrument.setTradingEnabled(enabled);
+        repository.flush();
+        return InstrumentResponse.from(instrument);
+    }
+
+    /** True if new orders may be placed. Reads the cached copy (evicted on change). */
+    public boolean isTradingEnabled(String symbol) {
+        return self().getBySymbol(symbol).tradingEnabled();
+    }
+
     @Transactional(readOnly = true)
     public List<InstrumentResponse> activeInstruments() {
         return repository.findByActiveTrueOrderBySymbol().stream().map(InstrumentResponse::from).toList();

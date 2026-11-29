@@ -20,6 +20,7 @@ const NAV = [
   { to: '/orders', label: 'Orders', trader: true },
   { to: '/trades', label: 'Trades', trader: true },
   { to: '/leaderboard', label: 'Leaderboard' },
+  { to: '/admin', label: 'Admin', admin: true },
 ];
 
 /** Application frame: navigation, search, balance, notifications and session controls; routed content; footer. */
@@ -93,10 +94,11 @@ export function AppShell() {
 
 function NavItems() {
   const isTrader = useAuthStore((s) => s.user?.role === 'USER');
+  const isAdmin = useAuthStore((s) => s.user?.role === 'ADMIN');
   const { pathname } = useLocation();
   return (
     <>
-      {NAV.filter((n) => !n.trader || isTrader).map((n) => {
+      {NAV.filter((n) => (!n.trader || isTrader) && (!n.admin || isAdmin)).map((n) => {
         const active = pathname === n.to || pathname.startsWith(`${n.match ?? n.to}/`) || (n.match !== undefined && pathname.startsWith(n.match));
         return (
           <Link

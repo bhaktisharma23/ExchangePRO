@@ -1,6 +1,7 @@
 package com.exchangepro.config;
 
 import com.exchangepro.auth.ProblemDetailsSecurityHandlers;
+import com.exchangepro.infrastructure.redis.DisabledUserFilter;
 import com.exchangepro.infrastructure.redis.RateLimitFilter;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
@@ -17,6 +18,14 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
+import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.beans.factory.annotation.Value;
 
 /**
  * HTTP security rules.
@@ -42,8 +51,21 @@ public class SecurityConfig {
     SecurityFilterChain apiSecurityFilterChain(HttpSecurity http,
                                                JwtAuthenticationConverter jwtAuthenticationConverter,
                                                ProblemDetailsSecurityHandlers handlers,
-                                               ObjectProvider<RateLimitFilter> rateLimitFilter) throws Exception {
+                                               ObjectProvider<RateLimitFilter> rateLimitFilter,
+                                               ObjectProvider<DisabledUserFilter> disabledUserFilter) throws Exception {
         http
+                .headers(h -> h
+                        // Spring defaults stay on: nosniff, X-Frame-Options DENY, no-cache on API responses,
+                        // HSTS on HTTPS requests. Added:
+                        .referrerPolicy(r -> r.policy(ReferrerPolicy.NO_REFERRER))
+                        .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy",
+                                "camera=(), microphone=(), geolocation=(), payment=()"))
+                        // API responses are JSON, never pages: forbid them from loading or embedding anything.
+                        // (Not applied to Swagger UI, which needs its own scripts and styles.)
+                        .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
+                                new AntPathRequestMatcher("/api/**"),
+                                new StaticHeadersWriter("Content-Security-Policy",
+                                        "default-src 'none'; frame-ancestors 'none'"))))
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -59,9 +81,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/metrics/**").hasRole("ADMIN")
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()
-                        // WebSocket handshake. Phase 3 serves only public, read-only, simulated market data;
-                        // destinations are restricted in WebSocketConfig. Per-user channels with token
-                        // authentication arrive in Phase 8.
+                        // WebSocket handshake: browsers cannot send an Authorization header here, so the token is
+                        // checked in the STOMP CONNECT frame instead (WebSocketAuthInterceptor).
                         .requestMatchers(HttpMethod.GET, "/ws", "/ws/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
@@ -74,6 +95,29 @@ public class SecurityConfig {
                         .accessDeniedHandler(handlers.accessDeniedHandler()));
         // After the token check, so per-user limits know who the user is. (Absent in web-slice tests.)
         rateLimitFilter.ifAvailable(f -> http.addFilterAfter(f, BearerTokenAuthenticationFilter.class));
+        disabledUserFilter.ifAvailable(f -> http.addFilterAfter(f, BearerTokenAuthenticationFilter.class));
+        return http.build();
+    }
+
+    /**
+     * Prometheus scraping: {@code /actuator/prometheus} with HTTP Basic (user {@code prometheus}, password from
+     * {@code PROMETHEUS_SCRAPE_PASSWORD}). A separate chain, evaluated first, because the scraper has no user JWT.
+     * Without a configured password the endpoint refuses everyone.
+     */
+    @Bean
+    @Order(1)
+    SecurityFilterChain prometheusSecurityFilterChain(HttpSecurity http, PasswordEncoder passwordEncoder,
+                                                      @Value("${exchangepro.metrics.scrape-password:}") String password)
+            throws Exception {
+        http.securityMatcher("/actuator/prometheus")
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .httpBasic(Customizer.withDefaults())
+                .userDetailsService(new InMemoryUserDetailsManager(User.withUsername("prometheus")
+                        // A random password when none is configured: nobody can log in.
+                        .password(passwordEncoder.encode(password.isBlank() ? java.util.UUID.randomUUID().toString() : password))
+                        .roles("METRICS").build()))
+                .authorizeHttpRequests(a -> a.anyRequest().hasRole("METRICS"));
         return http.build();
     }
 

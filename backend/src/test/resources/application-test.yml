@@ -10,6 +10,10 @@ management:
   endpoint:
     health:
       show-details: always
+  prometheus:
+    metrics:
+      export:
+        enabled: true         # Spring Boot switches metric exporters off in tests by default; AdminIT scrapes it
 
 exchangepro:
   market-data:
@@ -38,7 +42,9 @@ exchangepro:
       capacity: 100000
       refill-per-second: 100000
   market-maker:
-    enabled: false            # tests create the market maker explicitly where needed
+    enabled: false
+  metrics:
+    scrape-password: test-only-scrape-password            # tests create the market maker explicitly where needed
   admin:
     email: admin@exchangepro.test
     password: AdminPass123

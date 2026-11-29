@@ -84,6 +84,10 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  # Behind a reverse proxy (Docker deployment: nginx) set FORWARD_HEADERS_STRATEGY=native, so the client IP comes from
+  # X-Forwarded-For - trusted only when the request arrives from a private-network proxy. Off by default: a client
+  # connecting directly could otherwise fake its IP and dodge per-IP rate limits.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
   shutdown: graceful
   error:
     include-stacktrace: never
@@ -93,7 +97,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics       # metrics require the ADMIN role (SecurityConfig)
+        include: health,info,metrics,prometheus   # metrics: ADMIN role; prometheus: HTTP Basic (SecurityConfig)
   endpoint:
     health:
       show-details: ${HEALTH_SHOW_DETAILS:never}
@@ -102,6 +106,14 @@ management:
   info:
     env:
       enabled: true
+  metrics:
+    distribution:
+      # Histograms let Prometheus/Grafana compute p95/p99 latencies across instances.
+      percentiles-histogram:
+        http.server.requests: true
+        exchangepro.orders.place: true
+      slo:
+        exchangepro.orders.place: 10ms,50ms,100ms,250ms,1s
 
 info:
   app:
@@ -111,8 +123,10 @@ info:
 springdoc:
   api-docs:
     path: /v3/api-docs
+    enabled: ${API_DOCS_ENABLED:true}        # set false in production deployments
   swagger-ui:
     path: /swagger-ui.html
+    enabled: ${API_DOCS_ENABLED:true}
 
 logging:
   pattern:
@@ -189,6 +203,11 @@ exchangepro:
     heartbeat: PT10S                         # STOMP heartbeats both ways: dead connections detected in ~20 s
     expiry-check-interval: PT15S             # close connections whose access token expired
     book-push-interval: PT0.25S              # at most 4 order-book pushes per instrument per second
+  metrics:
+    scrape-password: ${PROMETHEUS_SCRAPE_PASSWORD:}   # empty = /actuator/prometheus refuses everyone
+  maintenance:
+    token-retention: P7D
+    processed-event-retention: P30D
   account:
     initial-balance: 100000.00                       # INR 1,00,000 virtual funds for every new account
   admin:

@@ -328,7 +328,7 @@ class EventsIT extends TradingItSupport {
 
     @Test
     void instrumentMasterDataIsCachedInRedis() {
-        String key = "exchangepro:cache:instrument::BAJAJFINSV";
+        String key = "exchangepro:cache:v2:instrument::BAJAJFINSV";
         redis.delete(key);
         var first = instruments.getBySymbol("bajajfinsv");
         assertThat(redis.hasKey(key)).isTrue();

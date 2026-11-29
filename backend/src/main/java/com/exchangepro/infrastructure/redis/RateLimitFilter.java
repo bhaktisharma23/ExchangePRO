@@ -59,8 +59,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (path.startsWith("/api/v1/orders") && ("POST".equals(method) || "DELETE".equals(method))) {
             subject = currentUserId();
             policy = properties.ordersPolicy();
-        } else if ("POST".equals(method)
-                && (path.equals("/api/v1/auth/login") || path.equals("/api/v1/auth/register"))) {
+        } else if ("POST".equals(method) && (path.equals("/api/v1/auth/login")
+                || path.equals("/api/v1/auth/register") || path.equals("/api/v1/auth/refresh"))) {
             subject = request.getRemoteAddr();
             policy = properties.authPolicy();
         }

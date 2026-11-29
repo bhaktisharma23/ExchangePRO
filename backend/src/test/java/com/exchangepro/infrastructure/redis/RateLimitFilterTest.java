@@ -85,9 +85,20 @@ class RateLimitFilterTest {
         signIn("user-1");
         filter.doFilter(new MockHttpServletRequest("GET", "/api/v1/orders"), new MockHttpServletResponse(),
                 new MockFilterChain());
-        filter.doFilter(new MockHttpServletRequest("POST", "/api/v1/auth/refresh"), new MockHttpServletResponse(),
+        filter.doFilter(new MockHttpServletRequest("POST", "/api/v1/auth/logout"), new MockHttpServletResponse(),
                 new MockFilterChain());
         verify(limiter, never()).tryTake(any(), any());
+    }
+
+    @Test
+    void tokenRefreshIsLimitedPerClientIpToo() throws Exception {
+        when(limiter.tryTake(any(), any())).thenReturn(new RateLimiter.Decision(true, 9, 0));
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/auth/refresh");
+        request.setRemoteAddr("198.51.100.4");
+
+        filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+        verify(limiter).tryTake(props.authPolicy(), "198.51.100.4");
     }
 
     @Test

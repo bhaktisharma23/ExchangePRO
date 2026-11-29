@@ -17,6 +17,7 @@ import { OrdersPage } from '@/pages/OrdersPage';
 import { TradesPage } from '@/pages/TradesPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { LeaderboardPage } from '@/pages/LeaderboardPage';
+import { AdminPage } from '@/pages/AdminPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 
 // The chart library is large; load the trading terminal (and the chart) only when it is first opened.
@@ -55,6 +56,7 @@ export function App() {
         <Route path="orders" element={protect(<OrdersPage />)} />
         <Route path="trades" element={protect(<TradesPage />)} />
         <Route path="leaderboard" element={protect(<LeaderboardPage />)} />
+        <Route path="admin" element={<ProtectedRoute requiredRole="ADMIN"><AdminPage /></ProtectedRoute>} />
         <Route path="account" element={protect(<AccountPage />)} />
         <Route path="settings" element={protect(<SettingsPage />)} />
         <Route path="login" element={<GuestOnlyRoute><LoginPage /></GuestOnlyRoute>} />

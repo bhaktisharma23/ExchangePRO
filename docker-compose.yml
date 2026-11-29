@@ -1,13 +1,15 @@
-# EXCHANGE PRO - local infrastructure: PostgreSQL, Kafka, Redis.
-# (The backend itself runs on the host with ./mvnw spring-boot:run; Docker deployment of the app is Phase 9,
-#  Prometheus/Grafana too.)
+# EXCHANGE PRO - Docker Compose.
 #
-#   cp .env.example .env      # then set the passwords (POSTGRES_PASSWORD / DB_PASSWORD, REDIS_PASSWORD)
-#   docker compose up -d
-#   docker compose ps         # all three should become "healthy"
+#   cp .env.example .env        # then set the passwords and secrets
+#
+#   docker compose up -d                                   # infrastructure only (PostgreSQL, Kafka, Redis):
+#                                                          #   run backend/frontend on the host for development
+#   docker compose --profile app up -d --build             # + backend and frontend in containers
+#                                                          #   -> http://localhost:8088
+#   docker compose --profile monitoring up -d              # + Prometheus (:9090) and Grafana (:3000)
 #
 # Docker Compose reads variables from the .env file next to this file automatically.
-# Kafka and Redis listen on 127.0.0.1 only: they are not reachable from other machines on your network.
+# Every port is bound to 127.0.0.1: nothing is reachable from other machines on your network.
 name: exchangepro
 
 services:
@@ -33,6 +35,7 @@ services:
       retries: 10
 
   # Single-node Kafka in KRaft mode (no ZooKeeper): this one process is both broker and controller.
+  # Two listeners: "kafka:19092" for containers on the compose network, "localhost:9092" for a backend on the host.
   # Fine for development; production needs >= 3 brokers and replication factor 3.
   kafka:
     image: apache/kafka:3.9.1
@@ -43,10 +46,11 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:${KAFKA_PORT:-9092}
+      KAFKA_LISTENERS: INTERNAL://:19092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,EXTERNAL://localhost:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
@@ -65,8 +69,8 @@ services:
       retries: 12
       start_period: 20s
 
-  # Redis is a cache here (latest prices, instrument data, rate-limit counters): nothing in it must survive a
-  # restart, so persistence is off. Every key the backend writes has an expiry, so volatile-lru is safe.
+  # Redis is a cache here (latest prices, instrument data, rate-limit counters, disabled-user markers): nothing in
+  # it must survive a restart, so persistence is off. Every key the backend writes has an expiry: volatile-lru.
   redis:
     image: redis:7.4-alpine
     container_name: exchangepro-redis
@@ -93,6 +97,96 @@ services:
       timeout: 3s
       retries: 10
 
+  # ---------------------------------------------------------------- profile "app"
+  backend:
+    profiles: ["app"]
+    build: ./backend
+    image: exchangepro-backend:local
+    container_name: exchangepro-backend
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      SPRING_PROFILES_ACTIVE: json-logs              # one JSON object per log line
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-exchangepro}
+      DB_USERNAME: ${POSTGRES_USER:-exchangepro}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (at least 32 characters)}
+      CORS_ALLOWED_ORIGINS: http://localhost:${FRONTEND_PORT:-8088}
+      FORWARD_HEADERS_STRATEGY: native               # trust X-Forwarded-For from nginx (private network)
+      HEALTH_SHOW_DETAILS: never
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      PROMETHEUS_SCRAPE_PASSWORD: ${PROMETHEUS_SCRAPE_PASSWORD:-}
+      MARKET_MAKER_ENABLED: ${MARKET_MAKER_ENABLED:-true}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8180}:8080"       # direct API access for tools (k6); browsers use the frontend
+    deploy:
+      resources:
+        limits:
+          memory: 1536m
+
+  frontend:
+    profiles: ["app"]
+    build: ./frontend
+    image: exchangepro-frontend:local
+    container_name: exchangepro-frontend
+    restart: unless-stopped
+    depends_on:
+      backend: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8088}:8080"
+
+  # ---------------------------------------------------------------- profile "monitoring"
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v3.5.0
+    container_name: exchangepro-prometheus
+    restart: unless-stopped
+    # The scrape password comes from .env; Prometheus reads it from a file, written at start-up.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '%s' "$$SCRAPE_PASSWORD" > /tmp/scrape-password &&
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+        --storage.tsdb.retention.time=15d
+    environment:
+      SCRAPE_PASSWORD: ${PROMETHEUS_SCRAPE_PASSWORD:?Set PROMETHEUS_SCRAPE_PASSWORD in .env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"        # a backend running on the host (development)
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana-oss:12.0.2
+    container_name: exchangepro-grafana
+    restart: unless-stopped
+    depends_on: [prometheus]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+
 volumes:
   postgres-data:
   kafka-data:
+  prometheus-data:
+  grafana-data:

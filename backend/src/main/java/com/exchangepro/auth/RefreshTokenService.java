@@ -91,6 +91,18 @@ public class RefreshTokenService {
                 repository.revokeFamily(token.getFamilyId(), Instant.now(clock), RevocationReason.LOGOUT.name()));
     }
 
+    /** Signs a user out everywhere because an administrator disabled the account. */
+    @Transactional
+    public int revokeAllBecauseUserDisabled(UUID userId) {
+        return repository.revokeAllOfUser(userId, Instant.now(clock), RevocationReason.USER_DISABLED.name());
+    }
+
+    /** Deletes refresh tokens that have been expired or revoked for longer than {@code keep}. */
+    @Transactional
+    public int purge(java.time.Duration keep) {
+        return repository.deleteExpiredOrRevokedBefore(Instant.now(clock).minus(keep));
+    }
+
     /** Revokes a family (e.g. the account was disabled while a session was active). */
     @Transactional
     public void revokeFamily(UUID familyId, RevocationReason reason) {

@@ -49,6 +49,9 @@ public class CacheConfig implements CachingConfigurer {
         JavaType instruments = mapper.getTypeFactory().constructCollectionType(List.class, InstrumentResponse.class);
         JavaType strings = mapper.getTypeFactory().constructCollectionType(List.class, String.class);
         return builder -> builder
+                // Evictions inside a transaction happen only after it COMMITS, so a reader cannot re-cache the
+                // old value in between (e.g. when an admin halts trading).
+                .transactionAware()
                 .withCacheConfiguration(INSTRUMENT, typed(mapper, instrument))
                 .withCacheConfiguration(ACTIVE_INSTRUMENTS, typed(mapper, instruments))
                 .withCacheConfiguration(SECTORS, typed(mapper, strings));
@@ -57,7 +60,7 @@ public class CacheConfig implements CachingConfigurer {
     private static RedisCacheConfiguration typed(ObjectMapper mapper, JavaType type) {
         return RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(TTL)
-                .prefixCacheNameWith("exchangepro:cache:")
+                .prefixCacheNameWith("exchangepro:cache:v2:") // v2: InstrumentResponse gained tradingEnabled
                 .disableCachingNullValues()
                 .serializeValuesWith(SerializationPair.fromSerializer(new Jackson2JsonRedisSerializer<>(mapper, type)));
     }

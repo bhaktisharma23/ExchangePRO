@@ -59,6 +59,10 @@ public class User extends AuditableEntity {
         return user;
     }
 
+    void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
     void changeDisplayName(String displayName) {
         this.displayName = displayName;
     }

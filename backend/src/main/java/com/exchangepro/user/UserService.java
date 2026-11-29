@@ -84,6 +84,26 @@ public class UserService {
         return userRepository.findAll(pageable).map(UserProfileResponse::from);
     }
 
+    /** Admin search by e-mail or display name (case-insensitive substring). */
+    @Transactional(readOnly = true)
+    public Page<UserProfileResponse> searchUsers(String query, Pageable pageable) {
+        if (query == null || query.isBlank()) {
+            return listUsers(pageable);
+        }
+        String q = query.trim();
+        return userRepository.findByEmailContainingIgnoreCaseOrDisplayNameContainingIgnoreCase(q, q, pageable)
+                .map(UserProfileResponse::from);
+    }
+
+    /** Admin: enable or disable an account. Session revocation is done by the caller. */
+    @Transactional
+    public UserProfileResponse setEnabled(UUID userId, boolean enabled) {
+        User user = load(userId);
+        user.setEnabled(enabled);
+        userRepository.flush();
+        return UserProfileResponse.from(user);
+    }
+
     private User load(UUID userId) {
         return userRepository.findById(userId).orElseThrow(() -> new ResourceNotFoundException("User", userId));
     }

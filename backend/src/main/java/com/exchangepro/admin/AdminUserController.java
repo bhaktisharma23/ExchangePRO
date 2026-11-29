@@ -37,10 +37,11 @@ public class AdminUserController {
     }
 
     @GetMapping
-    @Operation(summary = "List users, newest first (ADMIN only)")
-    public PageResponse<UserProfileResponse> list(@RequestParam(defaultValue = "0") @Min(0) int page,
+    @Operation(summary = "List users, newest first; optional search by e-mail or display name (ADMIN only)")
+    public PageResponse<UserProfileResponse> list(@RequestParam(required = false) String query,
+                                                  @RequestParam(defaultValue = "0") @Min(0) int page,
                                                   @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         var pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
-        return PageResponse.of(userService.listUsers(pageable));
+        return PageResponse.of(userService.searchUsers(query, pageable));
     }
 }

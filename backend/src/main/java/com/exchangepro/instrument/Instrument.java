@@ -53,6 +53,10 @@ public class Instrument extends AuditableEntity {
     @Column(nullable = false)
     private boolean active;
 
+    /** Admin trading halt: false = new orders are refused (cancellations still allowed). */
+    @Column(name = "trading_enabled", nullable = false)
+    private boolean tradingEnabled;
+
     protected Instrument() {
         // for JPA
     }
@@ -69,4 +73,9 @@ public class Instrument extends AuditableEntity {
     BigDecimal getAnnualVolatility() { return annualVolatility; }
     long getAvgDailyVolume() { return avgDailyVolume; }
     public boolean isActive() { return active; }
+    public boolean isTradingEnabled() { return tradingEnabled; }
+
+    void setTradingEnabled(boolean tradingEnabled) {
+        this.tradingEnabled = tradingEnabled;
+    }
 }

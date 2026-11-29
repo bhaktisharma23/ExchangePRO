@@ -483,3 +483,8 @@ Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Fails
 | D37 | Private pushes from Kafka, per-instance consumer group at latest offset | Only committed changes; works across instances; no replay of history to browsers. |
 | D38 | Coalesced full book snapshots instead of diffs | Simple, self-healing (a missed message is repaired by the next). |
 | D39 | Leaderboard shows % return only | Ranking without exposing anyone's money or positions. |
+| D40 | Separate Basic-auth filter chain for `/actuator/prometheus` | Scrapers have no user JWT; metrics stay closed when no password is configured. |
+| D41 | Redis "disabled user" marker checked per request | Immediate lock-out despite stateless JWTs, fail-open if Redis is down (tokens still expire in 15 min). |
+| D42 | Admin trading halt as an instrument flag, enforced at order entry | Resting orders stay cancellable; market data continues; no engine restart needed. |
+| D43 | nginx in front of the SPA proxies `/api` and `/ws` | Same origin (no CORS), one place for security headers, metrics not exposed publicly. |
+| D44 | Documented as NOT production-ready | Required production checks (TLS, HA, secrets management, independent security testing) have not been done. |

@@ -1,0 +1,6 @@
+# Profile "json-logs": one JSON object per log line (Elastic Common Schema), for log shippers such as
+# Loki, Elasticsearch or CloudWatch. MDC values (correlationId) become fields. Enabled in the Docker deployment.
+logging:
+  structured:
+    format:
+      console: ecs

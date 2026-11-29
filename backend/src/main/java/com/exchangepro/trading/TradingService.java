@@ -62,9 +62,14 @@ public class TradingService {
     private final OrderRepository orders;
     private final AccountService accounts;
     private final TradingProperties properties;
+    private final InstrumentService instruments;
+    private final io.micrometer.core.instrument.MeterRegistry meters;
 
     public TradingService(MatchingEngineService engine, OrderProcessor processor, OrderRepository orders,
-                          AccountService accounts, TradingProperties properties) {
+                          AccountService accounts, TradingProperties properties, InstrumentService instruments,
+                          io.micrometer.core.instrument.MeterRegistry meters) {
+        this.instruments = instruments;
+        this.meters = meters;
         this.engine = engine;
         this.processor = processor;
         this.orders = orders;
@@ -103,11 +108,19 @@ public class TradingService {
         OrderValidator.validate(cmd.toEngineRequest(), rules).ifPresent(v -> {
             throw new ExchangeProException(ErrorCode.INVALID_ORDER, v.message()).with("reason", v.reason());
         });
+        if (!instruments.isTradingEnabled(symbol)) {
+            throw new ExchangeProException(ErrorCode.TRADING_HALTED,
+                    "Trading in " + symbol + " is halted by an administrator. Open orders can still be cancelled.");
+        }
 
         String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        io.micrometer.core.instrument.Timer.Sample timing = io.micrometer.core.instrument.Timer.start(meters);
         try {
             PlaceOutcome outcome = await(engine.run(symbol, e -> withMdc(correlationId,
                     () -> processor.place(e, cmd))));
+            // Placement latency (queueing + matching + settlement + commit) and outcome, for dashboards.
+            timing.stop(meters.timer("exchangepro.orders.place", "status", outcome.order().status().name(),
+                    "type", cmd.type().name()));
             return new PlaceResult(outcome.order(), outcome.replayed());
         } catch (DataIntegrityViolationException ex) {
             // Two requests with the same key raced on different instruments; the database let only one win.

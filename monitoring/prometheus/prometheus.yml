@@ -1,0 +1,30 @@
+# Prometheus for EXCHANGE PRO. Scrapes the backend's /actuator/prometheus with HTTP Basic
+# (user "prometheus", password = PROMETHEUS_SCRAPE_PASSWORD from .env, written to /tmp/scrape-password).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Backend running in Docker (docker compose --profile app).
+  - job_name: exchangepro-backend
+    metrics_path: /actuator/prometheus
+    basic_auth:
+      username: prometheus
+      password_file: /tmp/scrape-password
+    static_configs:
+      - targets: ["backend:8080"]
+        labels: { deployment: docker }
+
+  # Backend running on the host during development (./mvnw spring-boot:run).
+  - job_name: exchangepro-backend-host
+    metrics_path: /actuator/prometheus
+    basic_auth:
+      username: prometheus
+      password_file: /tmp/scrape-password
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+        labels: { deployment: host }
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

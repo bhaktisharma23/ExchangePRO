@@ -11,10 +11,12 @@ public record InstrumentResponse(
         String sector,
         String currency,
         @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal tickSize,
-        int lotSize) {
+        int lotSize,
+        /** false while an administrator has halted trading in this instrument */
+        boolean tradingEnabled) {
 
     static InstrumentResponse from(Instrument i) {
         return new InstrumentResponse(i.getSymbol(), i.getName(), i.getExchange(), i.getSector(), i.getCurrency(),
-                i.getTickSize(), i.getLotSize());
+                i.getTickSize(), i.getLotSize(), i.isTradingEnabled());
     }
 }

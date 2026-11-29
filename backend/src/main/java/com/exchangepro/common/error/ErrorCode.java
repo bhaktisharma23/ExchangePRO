@@ -25,6 +25,8 @@ public enum ErrorCode {
     IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_ENTITY),
     /** The order is already filled or rejected. */
     ORDER_NOT_CANCELLABLE(HttpStatus.CONFLICT),
+    /** An administrator has halted trading in this instrument; cancellations still work. */
+    TRADING_HALTED(HttpStatus.CONFLICT),
     /** Too many requests; see the Retry-After header. */
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
     MARKET_DATA_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
