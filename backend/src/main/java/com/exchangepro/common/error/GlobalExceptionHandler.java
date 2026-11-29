@@ -37,7 +37,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ExchangeProException.class)
     ResponseEntity<ProblemDetail> handleDomain(ExchangeProException ex) {
-        return build(ex.errorCode(), ex.getMessage(), null);
+        ResponseEntity<ProblemDetail> response = build(ex.errorCode(), ex.getMessage(), null);
+        ex.properties().forEach(response.getBody()::setProperty);
+        return response;
+    }
+
+    /** A required header such as Idempotency-Key is missing. */
+    @ExceptionHandler(org.springframework.web.bind.MissingRequestHeaderException.class)
+    ResponseEntity<ProblemDetail> handleMissingHeader(org.springframework.web.bind.MissingRequestHeaderException ex) {
+        return build(ErrorCode.VALIDATION_FAILED, "Missing required header " + ex.getHeaderName(), null);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

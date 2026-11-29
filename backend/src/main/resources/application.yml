@@ -113,6 +113,18 @@ exchangepro:
     queue-capacity: 10000                       # pending commands per worker before back-pressure (HTTP 503)
     max-order-quantity: 1000000                 # fat-finger guard (shares)
     max-price: 10000000                         # fat-finger guard (INR)
+  trading:
+    response-timeout: PT10S                     # HTTP waits this long for the engine thread, then 503 (retry with same Idempotency-Key)
+  market-maker:                                 # SIMULATED LIQUIDITY provider (system account, same rules as users)
+    enabled: ${MARKET_MAKER_ENABLED:true}
+    cash: 500000000                             # INR 50 crore virtual cash for its BUY quotes
+    inventory-value: 10000000                   # INR 1 crore of shares per instrument at the simulator reference price
+    quote-value: 200000                         # about INR 2 lakh per quote
+    levels: 2                                   # quotes per side
+    level-spacing-bps: 10                       # 0.10 % between levels
+    requote-threshold-bps: 10                   # replace a quote only when it is > 0.10 % away from its target
+    refresh-interval: ${MARKET_MAKER_REFRESH_INTERVAL:PT15S}
+    initial-delay: PT5S
   account:
     initial-balance: 100000.00                       # INR 1,00,000 virtual funds for every new account
   admin:

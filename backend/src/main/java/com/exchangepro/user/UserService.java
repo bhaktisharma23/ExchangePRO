@@ -46,6 +46,16 @@ public class UserService {
         return toCredentials(user);
     }
 
+    /** Creates a disabled system identity that cannot log in (see {@link User#system}). */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public UUID createSystemUser(String email, String displayName) {
+        String normalizedEmail = normalizeEmail(email);
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new IllegalStateException("A user with the system e-mail " + normalizedEmail + " already exists");
+        }
+        return userRepository.saveAndFlush(User.system(normalizedEmail, displayName)).getId();
+    }
+
     @Transactional(readOnly = true)
     public Optional<UserCredentials> findCredentialsByEmail(String email) {
         return userRepository.findByEmail(normalizeEmail(email)).map(UserService::toCredentials);

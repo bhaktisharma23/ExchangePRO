@@ -1,5 +1,6 @@
 package com.exchangepro.matching;
 
+import com.exchangepro.common.money.Money;
 import com.exchangepro.matching.EngineEvent.OrderAccepted;
 import com.exchangepro.matching.EngineEvent.OrderCancelled;
 import com.exchangepro.matching.EngineEvent.OrderFilled;
@@ -149,11 +150,12 @@ public final class MatchingEngine {
 
     /** Does the incoming order accept this resting price? Market orders accept any price. */
     private static boolean crosses(BookOrder taker, BigDecimal makerPrice) {
-        if (taker.price() == null) {
-            return true;
-        }
-        int cmp = makerPrice.compareTo(taker.price());
-        return taker.side() == Side.BUY ? cmp <= 0 : cmp >= 0;
+        return taker.price() == null || crosses(taker.side(), taker.price(), makerPrice);
+    }
+
+    private static boolean crosses(Side takerSide, BigDecimal takerLimit, BigDecimal makerPrice) {
+        int cmp = makerPrice.compareTo(takerLimit);
+        return takerSide == Side.BUY ? cmp <= 0 : cmp >= 0;
     }
 
     private Trade newTrade(BookOrder taker, BookOrder maker, BigDecimal price, long qty, Instant now) {
@@ -177,6 +179,55 @@ public final class MatchingEngine {
                 v.message()));
         return new MatchResult(r.orderId(), OrderStatus.REJECTED, r.quantity(), 0, 0, 0, null, v.reason(),
                 List.of(), List.copyOf(events));
+    }
+
+    // ------------------------------------------------------------------ preview and recovery
+
+    /**
+     * The executions {@link #submit} would produce for this request right now, WITHOUT changing anything.
+     * Because only the engine's own thread touches the book, a preview immediately followed by
+     * {@code submit} on the same thread is guaranteed to match it exactly. Returns an empty list for invalid
+     * requests (submit will reject them).
+     */
+    public List<PreviewFill> preview(OrderRequest request) {
+        if (OrderValidator.validate(request, rules).isPresent()) {
+            return List.of();
+        }
+        List<PreviewFill> fills = new ArrayList<>();
+        long remaining = request.quantity();
+        BigDecimal limit = request.type() == OrderType.LIMIT ? Money.normalize(request.limitPrice()) : null;
+        for (BookOrder maker : book.inPriorityOrder(request.side().opposite())) {
+            if (remaining == 0 || (limit != null && !crosses(request.side(), limit, maker.price()))) {
+                break;
+            }
+            long qty = Math.min(remaining, maker.remainingQuantity());
+            fills.add(new PreviewFill(maker.orderId(), maker.ownerId(), maker.price(), qty));
+            remaining -= qty;
+        }
+        return fills;
+    }
+
+    /**
+     * Loads persisted open orders into an EMPTY engine. Orders are inserted in sequence order, so they keep their
+     * original time priority. New sequence numbers continue after {@code lastSequence}.
+     */
+    public void restore(List<RestingOrder> orders, long lastSequence) {
+        if (!book.isEmpty() || sequence != 0) {
+            throw new IllegalStateException("Can only restore into a fresh engine");
+        }
+        long maxSequence = lastSequence;
+        List<RestingOrder> sorted = orders.stream()
+                .sorted(java.util.Comparator.comparingLong(RestingOrder::sequence)).toList();
+        for (RestingOrder o : sorted) {
+            book.add(BookOrder.restored(o.orderId(), o.ownerId(), o.side(), o.limitPrice(), o.quantity(),
+                    o.filledQuantity(), o.filledNotional(), o.sequence(), o.acceptedAt()));
+            recentOrderIds.put(o.orderId(), Boolean.TRUE);
+            maxSequence = Math.max(maxSequence, o.sequence());
+        }
+        sequence = maxSequence;
+        if (book.isCrossed()) {
+            throw new IllegalStateException("Restored book for " + symbol() + " is crossed");
+        }
     }
 
     // ------------------------------------------------------------------ cancel
@@ -215,6 +266,14 @@ public final class MatchingEngine {
 
     public long lastSequence() {
         return sequence;
+    }
+
+    public InstrumentRules rules() {
+        return rules;
+    }
+
+    public int openOrderCount() {
+        return book.orderCount();
     }
 
     /** Read-only access for tests and invariant checks. */

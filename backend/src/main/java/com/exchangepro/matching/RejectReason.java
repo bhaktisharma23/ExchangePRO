@@ -15,5 +15,9 @@ public enum RejectReason {
     DUPLICATE_ORDER_ID,
     NO_LIQUIDITY,
     ORDER_NOT_FOUND,
-    NOT_ORDER_OWNER
+    NOT_ORDER_OWNER,
+    /** Set by the trading layer (Phase 5): a BUY needs more virtual cash than is available. */
+    INSUFFICIENT_FUNDS,
+    /** Set by the trading layer (Phase 5): a SELL needs more shares than are held and not already reserved. */
+    INSUFFICIENT_SHARES
 }

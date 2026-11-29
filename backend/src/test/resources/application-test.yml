@@ -21,6 +21,10 @@ exchangepro:
   security:
     jwt:
       secret: test-only-jwt-secret-0123456789abcdef0123456789
+  trading:
+    response-timeout: PT60S   # slow CI/dev machines: cold JIT + many concurrent orders on one account
+  market-maker:
+    enabled: false            # tests create the market maker explicitly where needed
   admin:
     email: admin@exchangepro.test
     password: AdminPass123

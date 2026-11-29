@@ -39,6 +39,25 @@ public final class BookOrder {
         this.acceptedAt = acceptedAt;
     }
 
+    /**
+     * Re-creates a resting order from persisted state (book recovery after a restart). Keeps its original
+     * sequence, so it keeps its original time priority.
+     */
+    public static BookOrder restored(UUID orderId, UUID ownerId, Side side, BigDecimal price, long quantity,
+                                     long filledQuantity, BigDecimal filledNotional, long sequence,
+                                     Instant acceptedAt) {
+        if (price == null) {
+            throw new IllegalArgumentException("Only limit orders can be restored into the book");
+        }
+        if (filledQuantity < 0 || filledQuantity >= quantity) {
+            throw new IllegalArgumentException("A resting order must have open quantity");
+        }
+        BookOrder order = new BookOrder(orderId, ownerId, side, price, quantity, sequence, acceptedAt);
+        order.filledQuantity = filledQuantity;
+        order.filledNotional = filledNotional == null ? BigDecimal.ZERO : filledNotional;
+        return order;
+    }
+
     /** Records an execution of {@code qty} shares at {@code tradePrice}. */
     void fill(long qty, BigDecimal tradePrice) {
         if (qty <= 0 || qty > remainingQuantity()) {

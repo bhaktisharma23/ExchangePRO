@@ -101,6 +101,18 @@ public final class OrderBook {
         }
     }
 
+    /**
+     * Resting orders on one side in matching priority (best price first, then oldest first). Lazy and
+     * read-only: used to preview an order's executions without changing the book.
+     */
+    public Iterable<BookOrder> inPriorityOrder(Side side) {
+        return () -> sideOf(side).values().stream().flatMap(PriceLevel::orders).iterator();
+    }
+
+    public boolean isEmpty() {
+        return index.isEmpty();
+    }
+
     public BigDecimal bestBid() {
         return bids.isEmpty() ? null : bids.firstKey();
     }

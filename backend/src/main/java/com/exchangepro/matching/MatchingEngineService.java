@@ -38,7 +38,15 @@ import org.springframework.context.SmartLifecycle;
  *       {@link MatchingEngineBusyException} instead of piling up without limit.</li>
  *   <li>Callers get a {@link CompletableFuture} completed by the engine thread.</li>
  * </ul>
- * The set of instruments is fixed at start-up; engines are created once and never shared between partitions.
+ * The set of instruments is fixed at start-up and never shared between partitions.
+ *
+ * <h2>Recovery (Phase 5)</h2>
+ * The in-memory book is a fast copy of the orders the database says are open. At start-up every book is loaded
+ * from the {@link BookLoader}. If a task given to {@link #run} throws (for example because its database
+ * transaction rolled back), the instrument's engine is thrown away and rebuilt from the loader, so uncommitted
+ * in-memory changes disappear together with the rolled-back transaction. If even the rebuild fails, the
+ * instrument is HALTED and refuses further commands until restart, rather than trading on a book that might be
+ * wrong.
  */
 public class MatchingEngineService implements SmartLifecycle {
 
@@ -49,19 +57,49 @@ public class MatchingEngineService implements SmartLifecycle {
     private final Clock clock;
     private final Supplier<UUID> tradeIds;
     private final List<EngineEventListener> listeners;
+    private final BookLoader bookLoader;
     private final AtomicBoolean running = new AtomicBoolean();
 
     /** Written once in start() before any command is accepted, then only read: safely published (volatile). */
-    private volatile Map<String, MatchingEngine> engines = Map.of();
+    private volatile Map<String, Slot> slots = Map.of();
     private volatile ThreadPoolExecutor[] partitions = new ThreadPoolExecutor[0];
+
+    /**
+     * Holds an instrument's engine. The map of slots never changes after start(), but the engine inside a slot
+     * can be replaced during recovery. The mutable fields are read and written ONLY on the instrument's
+     * partition thread (inside tasks), so they need no synchronisation.
+     */
+    private static final class Slot {
+        final InstrumentRules rules;
+        MatchingEngine engine;
+        boolean halted;
+
+        Slot(InstrumentRules rules) {
+            this.rules = rules;
+        }
+    }
+
+    /** Work executed on an instrument's engine thread with exclusive access to its engine. */
+    @FunctionalInterface
+    public interface EngineTask<T> {
+        /** The engine reference must not escape this method: it is only safe on the engine thread. */
+        T run(MatchingEngine engine);
+    }
 
     public MatchingEngineService(Supplier<List<InstrumentRules>> instrumentRules, MatchingProperties properties,
                                  Clock clock, Supplier<UUID> tradeIds, List<EngineEventListener> listeners) {
+        this(instrumentRules, properties, clock, tradeIds, listeners, BookLoader.EMPTY);
+    }
+
+    public MatchingEngineService(Supplier<List<InstrumentRules>> instrumentRules, MatchingProperties properties,
+                                 Clock clock, Supplier<UUID> tradeIds, List<EngineEventListener> listeners,
+                                 BookLoader bookLoader) {
         this.instrumentRules = instrumentRules;
         this.properties = properties;
         this.clock = clock;
         this.tradeIds = tradeIds;
         this.listeners = List.copyOf(listeners);
+        this.bookLoader = bookLoader;
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -71,9 +109,13 @@ public class MatchingEngineService implements SmartLifecycle {
         if (!running.compareAndSet(false, true)) {
             return;
         }
-        Map<String, MatchingEngine> created = new LinkedHashMap<>();
+        Map<String, Slot> created = new LinkedHashMap<>();
+        int restoredOrders = 0;
         for (InstrumentRules rules : instrumentRules.get()) {
-            created.put(rules.symbol(), new MatchingEngine(rules, clock, tradeIds));
+            Slot slot = new Slot(rules);
+            slot.engine = loadEngine(rules);
+            restoredOrders += slot.engine.openOrderCount();
+            created.put(rules.symbol(), slot);
         }
         ThreadPoolExecutor[] workers = new ThreadPoolExecutor[properties.partitions()];
         for (int i = 0; i < workers.length; i++) {
@@ -85,9 +127,10 @@ public class MatchingEngineService implements SmartLifecycle {
                         return t;
                     }, new ThreadPoolExecutor.AbortPolicy());
         }
-        engines = Collections.unmodifiableMap(created);
+        slots = Collections.unmodifiableMap(created);
         partitions = workers;
-        log.info("Matching engine started: {} instruments on {} partition thread(s)", created.size(), workers.length);
+        log.info("Matching engine started: {} instruments on {} partition thread(s), {} open order(s) restored",
+                created.size(), workers.length, restoredOrders);
     }
 
     /** Stops accepting commands, lets queued commands finish (up to 10 s), then stops the threads. */
@@ -119,11 +162,10 @@ public class MatchingEngineService implements SmartLifecycle {
     // ------------------------------------------------------------------ commands
 
     public CompletableFuture<MatchResult> submit(OrderRequest request) {
-        MatchingEngine engine = request.symbol() == null ? null : engines.get(request.symbol());
-        if (engine == null) {
+        if (!supports(request.symbol())) {
             return CompletableFuture.completedFuture(unknownInstrument(request));
         }
-        return execute(request.symbol(), () -> {
+        return run(request.symbol(), engine -> {
             MatchResult result = engine.submit(request);
             publish(request.symbol(), result.events());
             return result;
@@ -131,12 +173,11 @@ public class MatchingEngineService implements SmartLifecycle {
     }
 
     public CompletableFuture<CancelResult> cancel(CancelRequest request) {
-        MatchingEngine engine = request.symbol() == null ? null : engines.get(request.symbol());
-        if (engine == null) {
+        if (!supports(request.symbol())) {
             return CompletableFuture.completedFuture(
                     new CancelResult(request.orderId(), false, RejectReason.ORDER_NOT_FOUND, 0, List.of()));
         }
-        return execute(request.symbol(), () -> {
+        return run(request.symbol(), engine -> {
             CancelResult result = engine.cancel(request);
             publish(request.symbol(), result.events());
             return result;
@@ -145,20 +186,68 @@ public class MatchingEngineService implements SmartLifecycle {
 
     /** Snapshot taken ON the engine thread, so it is consistent (never half-way through a match). */
     public CompletableFuture<BookSnapshot> snapshot(String symbol, int depth) {
-        MatchingEngine engine = engines.get(symbol);
-        if (engine == null) {
+        return run(symbol, engine -> engine.snapshot(depth));
+    }
+
+    /**
+     * Runs {@code task} on the instrument's engine thread with exclusive access to its engine. This is how the
+     * trading layer combines matching and its database transaction into one step.
+     *
+     * <p>If the task throws, the engine is rebuilt from the {@link BookLoader} before the next command runs, and
+     * the returned future fails with the task's exception.
+     */
+    public <T> CompletableFuture<T> run(String symbol, EngineTask<T> task) {
+        Slot slot = symbol == null ? null : slots.get(symbol);
+        if (slot == null) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Unknown instrument " + symbol));
         }
-        return execute(symbol, () -> engine.snapshot(depth));
+        return execute(symbol, () -> {
+            if (slot.halted) {
+                throw new InstrumentHaltedException(symbol);
+            }
+            try {
+                return task.run(slot.engine);
+            } catch (RuntimeException ex) {
+                recover(slot, ex);
+                throw ex;
+            }
+        });
     }
 
     public boolean supports(String symbol) {
-        return engines.containsKey(symbol);
+        return symbol != null && slots.containsKey(symbol);
+    }
+
+    /** Trading rules of an instrument, or null if it is not traded. Immutable, safe from any thread. */
+    public InstrumentRules rules(String symbol) {
+        Slot slot = symbol == null ? null : slots.get(symbol);
+        return slot == null ? null : slot.rules;
     }
 
     /** Which partition (thread) owns a symbol. Stable for the lifetime of the service. */
     int partitionOf(String symbol) {
         return Math.floorMod(symbol.hashCode(), partitions.length);
+    }
+
+    private MatchingEngine loadEngine(InstrumentRules rules) {
+        MatchingEngine engine = new MatchingEngine(rules, clock, tradeIds);
+        BookLoader.RestoredBook book = bookLoader.load(rules.symbol());
+        engine.restore(book.orders(), book.lastSequence());
+        return engine;
+    }
+
+    /** Runs on the partition thread after a failed task: replace the engine with one rebuilt from storage. */
+    private void recover(Slot slot, RuntimeException cause) {
+        String symbol = slot.rules.symbol();
+        log.warn("Command for {} failed ({}); rebuilding its order book from the database", symbol,
+                cause.getClass().getSimpleName());
+        try {
+            slot.engine = loadEngine(slot.rules);
+        } catch (RuntimeException rebuildFailure) {
+            slot.halted = true;
+            log.error("Could not rebuild the order book for {}; instrument HALTED until restart", symbol,
+                    rebuildFailure);
+        }
     }
 
     private <T> CompletableFuture<T> execute(String symbol, Supplier<T> command) {
@@ -192,6 +281,6 @@ public class MatchingEngineService implements SmartLifecycle {
 
     /** Symbols handled by this service (for diagnostics). */
     public List<String> symbols() {
-        return new ArrayList<>(engines.keySet());
+        return new ArrayList<>(slots.keySet());
     }
 }

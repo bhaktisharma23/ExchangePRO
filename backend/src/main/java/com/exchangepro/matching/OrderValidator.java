@@ -6,14 +6,17 @@ import java.util.Optional;
 /**
  * Validates an order against the instrument's rules before it can touch the book. Returns the FIRST problem
  * found, so a client gets one clear reason.
+ *
+ * <p>Public so the trading API can reject invalid input up front (HTTP 422) before reserving any funds; the
+ * engine still re-validates everything itself.
  */
-final class OrderValidator {
+public final class OrderValidator {
 
-    record Violation(RejectReason reason, String message) {}
+    public record Violation(RejectReason reason, String message) {}
 
     private OrderValidator() {}
 
-    static Optional<Violation> validate(OrderRequest r, InstrumentRules rules) {
+    public static Optional<Violation> validate(OrderRequest r, InstrumentRules rules) {
         if (r.orderId() == null || r.ownerId() == null || r.side() == null || r.type() == null
                 || r.symbol() == null) {
             return violation(RejectReason.MISSING_FIELD, "orderId, ownerId, symbol, side and type are required");

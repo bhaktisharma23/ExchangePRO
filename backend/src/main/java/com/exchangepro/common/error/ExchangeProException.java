@@ -8,6 +8,7 @@ package com.exchangepro.common.error;
 public class ExchangeProException extends RuntimeException {
 
     private final ErrorCode errorCode;
+    private final java.util.Map<String, Object> properties = new java.util.LinkedHashMap<>();
 
     public ExchangeProException(ErrorCode errorCode, String message) {
         super(message);
@@ -16,5 +17,15 @@ public class ExchangeProException extends RuntimeException {
 
     public ErrorCode errorCode() {
         return errorCode;
+    }
+
+    /** Adds a machine-readable property to the error response (e.g. {@code reason}). */
+    public ExchangeProException with(String name, Object value) {
+        properties.put(name, value);
+        return this;
+    }
+
+    public java.util.Map<String, Object> properties() {
+        return java.util.Collections.unmodifiableMap(properties);
     }
 }

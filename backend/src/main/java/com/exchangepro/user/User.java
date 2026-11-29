@@ -49,6 +49,16 @@ public class User extends AuditableEntity {
         this.enabled = true;
     }
 
+    /**
+     * A non-person system identity (the simulated market maker). Disabled, and its password hash is not a valid
+     * BCrypt hash, so it can never log in.
+     */
+    static User system(String email, String displayName) {
+        User user = new User(email, "!system-no-login", displayName, Role.USER);
+        user.enabled = false;
+        return user;
+    }
+
     void changeDisplayName(String displayName) {
         this.displayName = displayName;
     }

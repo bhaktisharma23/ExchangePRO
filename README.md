@@ -19,14 +19,31 @@ matched by a custom Java matching engine, and track their portfolio and profit/l
 | 2 | Authentication, users, virtual accounts | ✅ Complete |
 | 3 | Instruments & market-data simulation | ✅ Complete |
 | 4 | Custom Java matching engine | ✅ Complete |
-| 5 | Trading APIs & double-entry ledger | ⏳ Next |
-| 6 | Kafka, Redis, transactional outbox | — |
+| 5 | Trading APIs & double-entry ledger | ✅ Complete |
+| 6 | Kafka, Redis, transactional outbox | ⏳ Next |
 | 7 | React trading interface | — |
 | 8 | Real-time multi-user trading | — |
 | 9 | Administration, security, production engineering | — |
 | 10 | Final integration, testing, documentation | — |
 
 ## What works today
+
+**Phase 5 — trading APIs, double-entry ledger, portfolio** (backend APIs; the trading screens are Phase 7)
+
+- Place MARKET/LIMIT orders, cancel, order status, order history and trade history over REST, for the
+  signed-in user only. Every placement needs an `Idempotency-Key`: a retry never places a second order.
+- One database transaction per order, run on the instrument's engine thread: lock accounts (in id order, so no
+  deadlocks) → reserve cash (BUY) or shares (SELL) → match → settle every trade → release leftovers → commit.
+  If anything fails, everything rolls back and the in-memory book is rebuilt from the database.
+- **Double-entry ledger** (`CASH_AVAILABLE`, `CASH_RESERVED`, `SYSTEM_FUNDING`): every movement is a balanced,
+  append-only set of entries; a database trigger refuses any transaction that does not sum to zero.
+- Positions with exact cost basis, average purchase price, realized and unrealized P&L (at the latest
+  **SIMULATED** price). No short selling, no overselling, no negative balances (checked in Java and by database
+  constraints).
+- Open orders survive restarts (books rebuilt from the database with their original time priority).
+- Append-only audit log; admin reconciliation report proving balances = ledger = open orders.
+- **SIMULATED LIQUIDITY**: a system market-maker account quotes 2 bids and 2 asks around every simulated price,
+  through the same rules, reservations and ledger as users, so users can trade immediately.
 
 **Phase 4 — custom matching engine** (backend only; order APIs and the ledger connect to it in Phase 5)
 
@@ -169,6 +186,29 @@ The Vite dev server proxies `/api` and `/actuator` to the backend, so no CORS se
 | GET | `/api/v1/admin/users` | ADMIN | Paginated user list |
 | GET | `/api/v1/system/status` | public | System status |
 
+### Phase 5 endpoints
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/v1/orders` (header `Idempotency-Key`) | USER | Place an order → `201` (`200` + `Idempotent-Replayed: true` on retry) |
+| DELETE | `/api/v1/orders/{id}` | USER | Cancel an open order; releases reserved cash/shares |
+| GET | `/api/v1/orders/{id}` | USER | Order status |
+| GET | `/api/v1/orders?symbol=&status=OPEN,PARTIALLY_FILLED&page=&size=` | USER | Order history |
+| GET | `/api/v1/trades?symbol=&orderId=&page=&size=` | USER | Own executions (side, price, value, MAKER/TAKER) |
+| GET | `/api/v1/portfolio` | USER | Cash, holdings, average price, realized/unrealized P&L |
+| GET | `/api/v1/accounts/me/ledger` | USER | Account statement (ledger lines) |
+| GET | `/api/v1/admin/ledger/reconciliation` | ADMIN | Proves balances, ledger, orders and positions agree |
+| GET | `/api/v1/admin/audit?accountId=&entityId=` | ADMIN | Audit log |
+
+Example:
+
+```bash
+curl -X POST http://localhost:8080/api/v1/orders   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"   -H "Idempotency-Key: $(uuidgen)"   -d '{"symbol":"INFY","side":"BUY","type":"LIMIT","quantity":10,"limitPrice":"1500.05"}'
+```
+
+Rejections that depend on the account (`INSUFFICIENT_FUNDS`, `INSUFFICIENT_SHARES`, `NO_LIQUIDITY`) return
+`201` with `status: REJECTED` and a `rejectReason`; invalid input returns `422 INVALID_ORDER` with a `reason`.
+
 ### Phase 3 endpoints
 
 | Method | Path | Auth | Description |
@@ -212,6 +252,8 @@ repository-root `.env` file. Docker Compose reads `.env` automatically.
 | `MARKET_SIMULATION_TIME_SCALE` | `2` | Backend | Simulation speed (1 = realistic volatility per real second) |
 | `MARKET_SIMULATION_SEED` | `20260101` | Backend | Random seed; same seed ⇒ same price paths |
 | `MATCHING_PARTITIONS` | `4` | Backend | Matching-engine worker threads (each instrument always uses the same one) |
+| `MARKET_MAKER_ENABLED` | `true` | Backend | Run the SIMULATED liquidity provider |
+| `MARKET_MAKER_REFRESH_INTERVAL` | `PT15S` | Backend | How often it checks and refreshes its quotes |
 | `MARKET_DATA_MODE` | `SIMULATION` | Backend | `SIMULATION` only; `REAL` is refused at startup until a licensed provider exists |
 | `VITE_DEV_BACKEND_URL` | `http://localhost:8080` | Frontend (dev) | Target of the Vite dev proxy |
 | `VITE_API_BASE_URL` | _(empty = same origin)_ | Frontend | Absolute API base URL for production builds |
@@ -265,14 +307,23 @@ The development budget is ₹0, and market data is licensed. Therefore:
 
 ## Known limitations
 
-- The matching engine is in-memory only in Phase 4: the order book is lost on restart. Phase 5 persists orders
-  and rebuilds books on start-up.
-- No self-trade prevention yet: a user's buy can match their own sell.
+- No self-trade prevention: a user's own BUY can match their own SELL (settled correctly, shown as two fills).
+- No trading fees, taxes or brokerage; orders are day-less (good till cancelled); no circuit limits or
+  trading sessions.
+- A MARKET BUY reserves exactly the cost of the liquidity in the book at that moment; if the account cannot
+  afford all of it, the whole order is rejected (no "buy what I can afford").
+- The market maker's share inventory is issued from nothing at its creation (audited as `SHARES_ISSUED`);
+  shares are not part of the double-entry cash ledger (positions and trades are their record).
+- Each order is processed in a database transaction on its engine thread, so throughput is bounded by
+  PostgreSQL, far below the in-memory engine benchmark. End-to-end throughput has not been measured yet
+  (load testing is Phase 9).
+- The market maker creates new order rows when it re-quotes (only when a quote drifts > 0.10 %); no clean-up of
+  old finished orders yet.
 
 - The simulated market trades continuously (24×7, no NSE sessions or holidays); days are IST calendar days.
 - If the backend is stopped, the simulator resumes from the last stored price; the stopped period has no candles.
-- Simulated bid/ask are synthetic quotes, not an order book. The real order book arrives with the matching engine
-  (Phase 4) and trading (Phase 5).
+- Quote bid/ask come from the simulator; the order book is real and is fed by the market maker and users.
+  There is no REST endpoint for the order book yet (Phase 7/8).
 - Market data over WebSocket is public and read-only for now; authenticated per-user channels come in Phase 8.
 
 - No login rate limiting / brute-force lockout yet (Redis-based rate limiting is Phase 6).
@@ -280,8 +331,6 @@ The development budget is ₹0, and market data is licensed. Therefore:
 - Disabling a user blocks login and refresh immediately, but an already-issued access token stays valid for up to
   15 minutes (inherent to stateless JWTs).
 - There is no password-change or password-reset flow (no e-mail service on a ₹0 budget).
-- The opening ₹1,00,000 is not yet recorded as a ledger entry; the double-entry ledger arrives in Phase 5 and will
-  record opening balances.
 - `docker compose` could not be executed on the development machine used for Phase 1 (Docker not installed).
   The Compose file is standard, but you should run `docker compose up -d` yourself once to confirm it.
 - No GitHub Actions CI yet (Phase 9).

@@ -213,7 +213,79 @@ fields, market-with-price, duplicate order id within a 100 000-order window); ow
 5 seeds × 30 000 operations, invariants checked after every step); concurrency tests (16 producer threads × 8
 instruments, cancel-vs-fill races, back-pressure, partition isolation); benchmark harness.
 
-## 7. Frontend structure
+## 7. Trading, ledger and settlement (Phase 5)
+
+### One order = one transaction, on the instrument's engine thread
+
+```
+HTTP thread                                   engine thread for the symbol (single writer)
+-----------                                   -------------------------------------------------
+validate (OrderValidator, 422)                BEGIN
+idempotency fast path (replay)                  idempotency check (replay or continue)
+resolve account from JWT                        preview = engine.preview(order)   (no change)
+engine.run(symbol, task) ──────────────────►    lock accounts {owner + makers} ORDER BY id  (FOR UPDATE)
+wait (timeout → 503, retry same key)            INSERT order                (UNIQUE(account, key))
+                                                reserve cash (BUY) / shares (SELL) or REJECT
+                                                engine.submit(order)        (in-memory match)
+                                                for each trade: ledger, positions, orders, trade row
+                                                release leftovers, save engine sequence, audit
+                                              COMMIT          on any exception: ROLLBACK + rebuild book
+```
+
+**Why on the engine thread?** Matching and settlement then happen in exactly the engine's order, so positions,
+average prices and realized P&L are applied in the same sequence the trades happened, and the preview made just
+before matching is guaranteed to equal the real execution (nothing else touches that book in between).
+
+**Memory and database cannot disagree.** The database is the source of truth; the book is a copy of the open
+orders. If the transaction fails, `MatchingEngineService` discards the engine and reloads it from the database
+(`PersistentBookLoader`). If even that fails, the instrument is halted. At start-up every book is loaded the
+same way, keeping original time priority (`engine_sequence`), and `matching_engine_state` continues the
+sequence.
+
+**Deadlock-free locking.** Accounts are shared by all instruments, so two engine threads may need the same
+accounts. Every transaction locks all the accounts it will touch *up front*, in ascending id order. The preview
+tells us the counterparties before matching. With one global lock order, a cycle of waiting transactions
+cannot form. Positions need no row locks, because a symbol's positions are only written by that symbol's thread.
+
+### Money: double-entry ledger
+
+| Event | Entries (sum = 0) |
+|-------|-------------------|
+| Account opened | SYSTEM_FUNDING −100000 · CASH_AVAILABLE +100000 |
+| BUY placed (10 @ 101) | CASH_AVAILABLE −1010 · CASH_RESERVED +1010 |
+| Fill 10 @ 100 | buyer CASH_RESERVED −1010 · buyer CASH_AVAILABLE +10 (price improvement) · seller CASH_AVAILABLE +1000 |
+| Cancel / leftover | CASH_RESERVED −x · CASH_AVAILABLE +x |
+
+`accounts.available_balance/reserved_balance` are a fast projection updated in the same transaction. The
+reconciliation report recomputes them from the ledger and from the open orders' `reserved_amount`.
+
+### Safeguards
+
+| Risk | Defence (Java + database) |
+|------|---------------------------|
+| Double spending | row lock + balance check before reserving; `CHECK (available_balance >= 0)` |
+| Overselling / short selling | shares reserved before matching; `CHECK (0 <= reserved_quantity <= quantity)` |
+| Duplicate orders | `Idempotency-Key` + `UNIQUE (account_id, idempotency_key)`; request fingerprint detects key reuse |
+| Duplicate settlement | trade id primary key + `UNIQUE (symbol, engine_sequence)`, inserted in the settlement transaction |
+| Unbalanced money | `LedgerService` check + deferred constraint trigger at commit; ledger and audit tables append-only |
+| Finished order still holding cash | `CHECK (status IN (OPEN, PARTIALLY_FILLED) OR reserved_amount = 0)` |
+| Race conditions | single writer per book; sorted account locks; tests fire requests simultaneously |
+
+### Positions and P&L
+
+Positions store `cost_basis` (exact total cost of the shares held) instead of a rounded average. Average price =
+cost basis / quantity. A sale removes a proportional part of the cost (average-cost method); selling the last
+share removes exactly the remaining cost, so rounding never accumulates. Realized P&L = proceeds − cost removed.
+Unrealized P&L = quantity × latest simulated price − cost basis.
+
+### Simulated liquidity
+
+New users have cash but no shares, so a system `MARKET_MAKER` account (disabled system user, cannot log in)
+is created with virtual cash and share inventory (issuance audited). Every 15 s it keeps 2 bids and 2 asks
+around the simulated bid/ask, re-quoting only when a quote drifts > 0.10 % and never crossing itself. It uses the
+public `TradingService`, so it obeys exactly the same rules as users.
+
+## 8. Frontend structure
 
 ```
 src/
@@ -240,18 +312,19 @@ cache, which handles caching, refetching and loading/error states. Zustand is re
 **Design tokens:** the palette is defined once in `styles/index.css` (`@theme`). Components use semantic utilities
 (`bg-surface`, `text-fg-muted`, `text-up`, `text-down`, `border-line`) rather than hex codes.
 
-## 8. Testing strategy
+## 9. Testing strategy
 
 | Level | Tool | Example |
 |-------|------|---------|
 | Unit | JUnit 5, Mockito, AssertJ | `SystemStatusServiceTest` mocks JDBC to test the DOWN path |
 | Web slice | `@WebMvcTest` + MockMvc | `SystemStatusControllerTest` covers JSON shape, correlation header and CORS |
 | Integration | `@SpringBootTest` + embedded PostgreSQL 16 | `ExchangeProApplicationIT` boots the full app, runs Flyway, calls real HTTP endpoints |
+| Financial integration | `@SpringBootTest` over HTTP | `TradingIT` (settlement, P&L, idempotency, isolation), `TradingConcurrencyIT` (simultaneous double-spend, oversell, duplicate-key, multi-user conservation, restart) |
 | Frontend unit/component | Vitest, Testing Library | `SystemStatusPage.test.tsx` covers loading, data, DB down, backend unreachable and refresh |
 
 Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Failsafe).
 
-## 9. Decisions log
+## 10. Decisions log
 
 | # | Decision | Reason |
 |---|----------|--------|
@@ -274,3 +347,9 @@ Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Fails
 | D18 | Market order: reject if no liquidity, cancel unfilled remainder | Market orders never rest; nothing silently left open. |
 | D19 | Benchmark as a tagged JUnit harness, not JMH | No extra build plugin; adequate for indicative numbers (JMH listed as future work). |
 | D11 | Display names allow Unicode letters **and combining marks** | Devanagari and other Indic vowel signs are marks (`\p{M}`); without them Hindi names were rejected (caught by a test). |
+| D20 | Settlement in the same transaction, on the engine thread | Matching order = settlement order; preview is exact; rollback + book rebuild keeps memory and DB identical. Costs throughput (one DB transaction per order). |
+| D21 | Lock all involved accounts up front in id order | Prevents deadlocks between engine threads that share accounts. |
+| D22 | Cash in a double-entry ledger; shares in positions | Ledger proves money is conserved; a securities ledger was not required and adds little here. |
+| D23 | Cost basis instead of stored average price | Exact P&L without rounding drift. |
+| D24 | System market maker for liquidity (user-approved) | Users start with cash only; without it no SELL orders could exist. |
+| D25 | Account-dependent rejections stored as REJECTED orders (201), input errors as 422 | Rejections are part of order history and idempotent; malformed input is not an order. |

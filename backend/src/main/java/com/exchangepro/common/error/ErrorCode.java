@@ -19,7 +19,17 @@ public enum ErrorCode {
     CONFLICT(HttpStatus.CONFLICT),
     EMAIL_ALREADY_REGISTERED(HttpStatus.CONFLICT),
     BUSINESS_RULE_VIOLATION(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** The order breaks an instrument rule (tick, lot, limits...). The {@code reason} property says which. */
+    INVALID_ORDER(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** The Idempotency-Key was already used for a DIFFERENT request. */
+    IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_ENTITY),
+    /** The order is already filled or rejected. */
+    ORDER_NOT_CANCELLABLE(HttpStatus.CONFLICT),
     MARKET_DATA_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+    /** The instrument's matching queue is full; retry with the same Idempotency-Key. */
+    TRADING_BUSY(HttpStatus.SERVICE_UNAVAILABLE),
+    /** Trading is temporarily unavailable (engine stopped, instrument halted, or processing timed out). */
+    TRADING_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final HttpStatus status;

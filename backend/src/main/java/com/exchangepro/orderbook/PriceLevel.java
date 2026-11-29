@@ -38,6 +38,11 @@ final class PriceLevel {
         return orders.isEmpty() ? null : orders.firstEntry().getValue();
     }
 
+    /** Orders at this price, oldest first (read-only view). */
+    java.util.stream.Stream<BookOrder> orders() {
+        return orders.values().stream();
+    }
+
     void reduce(long qty) {
         totalQuantity -= qty;
     }
