@@ -1,6 +1,8 @@
 import type { Page } from '@/types/market';
 import type {
   AppNotification,
+  Leaderboard,
+  Performance,
   LedgerEntry,
   Order,
   OrderBook,
@@ -53,6 +55,8 @@ export const tradingApi = {
   listTrades: (q: { symbol?: string; orderId?: string; page?: number; size?: number }, signal?: AbortSignal) =>
     apiRequest<Page<UserTrade>>(`/api/v1/trades${query(q)}`, { signal }),
   getPortfolio: (signal?: AbortSignal) => apiRequest<Portfolio>('/api/v1/portfolio', { signal }),
+  getPerformance: (signal?: AbortSignal) => apiRequest<Performance>('/api/v1/portfolio/performance', { signal }),
+  getLeaderboard: (signal?: AbortSignal) => apiRequest<Leaderboard>('/api/v1/leaderboard', { signal }),
   getLedger: (page = 0, size = 50, signal?: AbortSignal) =>
     apiRequest<Page<LedgerEntry>>(`/api/v1/accounts/me/ledger${query({ page, size })}`, { signal }),
 

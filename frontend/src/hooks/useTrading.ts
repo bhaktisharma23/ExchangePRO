@@ -1,14 +1,19 @@
+import { useEffect } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { subscribe } from '@/services/marketStream';
+import { useMarketStore } from '@/stores/marketStore';
 import { tradingApi, type OrderQuery } from '@/services/tradingApi';
 import { ApiError } from '@/services/apiClient';
 import { useAuthStore } from '@/stores/authStore';
-import type { Order, PlaceOrderRequest, WatchlistItem } from '@/types/trading';
+import type { Order, OrderBook, PlaceOrderRequest, PublicTrade, WatchlistItem } from '@/types/trading';
 
 /**
  * Data hooks for trading screens. Every query key includes the user id, so cached data can never be shown to
  * the next user who signs in on the same browser.
  *
- * Until real-time order and book updates arrive over WebSocket (Phase 8), these poll at short intervals.
+ * Real time (Phase 8): while the WebSocket is connected the server PUSHES order-book updates, trades and this
+ * user's order/balance changes, and the polling below slows to a safety net. While it is reconnecting, polling
+ * at the short intervals keeps the screens correct.
  */
 function useUserKey() {
   return useAuthStore((s) => s.user?.id);
@@ -20,53 +25,119 @@ function useTraderKey() {
 }
 
 export const POLL = { book: 2_000, recentTrades: 3_000, orders: 5_000, portfolio: 10_000, notifications: 15_000 };
+const SAFETY_NET = 30_000;
+
+/** Short polling while the live stream is down, a slow safety net while it is up. */
+function usePoll(interval: number): number {
+  const live = useMarketStore((s) => s.stream === 'connected');
+  return live ? Math.max(interval, SAFETY_NET) : interval;
+}
 
 export function usePortfolio() {
   const user = useTraderKey();
+  const refetchInterval = usePoll(POLL.portfolio);
   return useQuery({
     queryKey: ['portfolio', user],
     queryFn: ({ signal }) => tradingApi.getPortfolio(signal),
     enabled: user !== undefined,
-    refetchInterval: POLL.portfolio,
+    refetchInterval,
+  });
+}
+
+export function usePerformance() {
+  const user = useTraderKey();
+  return useQuery({
+    queryKey: ['performance', user],
+    queryFn: ({ signal }) => tradingApi.getPerformance(signal),
+    enabled: user !== undefined,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useLeaderboard() {
+  const user = useUserKey();
+  return useQuery({
+    queryKey: ['leaderboard', user],
+    queryFn: ({ signal }) => tradingApi.getLeaderboard(signal),
+    enabled: user !== undefined,
+    refetchInterval: 30_000, // the server recomputes the ranking every 30 s
   });
 }
 
 export function useOrders(query: OrderQuery, poll = true) {
   const user = useTraderKey();
+  const refetchInterval = usePoll(POLL.orders);
   return useQuery({
     queryKey: ['orders', user, query],
     queryFn: ({ signal }) => tradingApi.listOrders(query, signal),
     enabled: user !== undefined,
-    refetchInterval: poll ? POLL.orders : false,
+    refetchInterval: poll ? refetchInterval : false,
     placeholderData: keepPreviousData,
   });
 }
 
 export function useUserTrades(query: { symbol?: string; page?: number; size?: number }) {
   const user = useTraderKey();
+  const refetchInterval = usePoll(POLL.orders);
   return useQuery({
     queryKey: ['trades', user, query],
     queryFn: ({ signal }) => tradingApi.listTrades(query, signal),
     enabled: user !== undefined,
-    refetchInterval: POLL.orders,
+    refetchInterval,
     placeholderData: keepPreviousData,
   });
 }
 
+/**
+ * Snapshots can arrive out of order with a REST response: keep the one from the LATER engine sequence, trimmed
+ * to the depth shown.
+ */
+export function mergeBookSnapshot(old: OrderBook | undefined, pushed: OrderBook, depth: number): OrderBook {
+  if (old && old.sequence > pushed.sequence) return old;
+  return { ...pushed, bids: pushed.bids.slice(0, depth), asks: pushed.asks.slice(0, depth) };
+}
+
+/** Order book: REST snapshot, then live snapshots pushed on /topic/market/orderbook/{symbol}. */
 export function useOrderBook(symbol: string, depth = 10) {
+  const client = useQueryClient();
+  const refetchInterval = usePoll(POLL.book);
+  const key = ['market', 'orderbook', symbol, depth];
+  useEffect(() => {
+    if (!symbol) return;
+    return subscribe(`/topic/market/orderbook/${symbol}`, (message) => {
+      const m = message as { type?: string; book?: OrderBook };
+      if (m.type !== 'ORDER_BOOK' || !m.book) return;
+      const pushed = m.book;
+      client.setQueryData<OrderBook>(['market', 'orderbook', symbol, depth], (old) => mergeBookSnapshot(old, pushed, depth));
+    });
+  }, [client, symbol, depth]);
   return useQuery({
-    queryKey: ['market', 'orderbook', symbol, depth],
+    queryKey: key,
     queryFn: ({ signal }) => tradingApi.getOrderBook(symbol, depth, signal),
-    refetchInterval: POLL.book,
+    refetchInterval,
     enabled: symbol !== '',
   });
 }
 
+/** Recent trades: REST list, then each execution pushed on /topic/market/trades/{symbol}. */
 export function useRecentTrades(symbol: string, limit = 30) {
+  const client = useQueryClient();
+  const refetchInterval = usePoll(POLL.recentTrades);
+  useEffect(() => {
+    if (!symbol) return;
+    return subscribe(`/topic/market/trades/${symbol}`, (message) => {
+      const m = message as PublicTrade & { type?: string };
+      if (m.type !== 'TRADE') return;
+      const trade: PublicTrade = { tradeId: m.tradeId, symbol: m.symbol, price: m.price, quantity: m.quantity, takerSide: m.takerSide, executedAt: m.executedAt };
+      client.setQueryData<PublicTrade[]>(['market', 'trades', symbol, limit], (old = []) =>
+        old.some((t) => t.tradeId === trade.tradeId) ? old : [trade, ...old].slice(0, limit),
+      );
+    });
+  }, [client, symbol, limit]);
   return useQuery({
     queryKey: ['market', 'trades', symbol, limit],
     queryFn: ({ signal }) => tradingApi.getRecentTrades(symbol, limit, signal),
-    refetchInterval: POLL.recentTrades,
+    refetchInterval,
     enabled: symbol !== '',
   });
 }

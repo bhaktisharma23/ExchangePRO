@@ -344,7 +344,46 @@ min). Metrics: `exchangepro.outbox.pending`, `exchangepro.outbox.oldest.age.seco
 outcome}`, `exchangepro.events.dead.lettered{topic}`, `exchangepro.ratelimit.rejected{policy}`,
 `exchangepro.ratelimit.errors`.
 
-## 9. Frontend structure
+## 9. Real time (Phase 8)
+
+```
+ browser ──WS /ws── STOMP CONNECT {Authorization: Bearer jwt}
+                    WebSocketAuthInterceptor: verify JWT, user enabled, <= 5 sessions
+                    principal name = ACCOUNT id
+   SUBSCRIBE /topic/market/{quotes|orderbook/S|trades/S}   (public)
+   SUBSCRIBE /user/queue/{orders|trades|balance}            (rewritten by Spring to THIS session's queue)
+   SEND ........................................ refused
+
+ outbox → Kafka (orders, balances, trades) ──► RealtimeEventRelay (own consumer group per instance, latest offset)
+        convertAndSendToUser(accountId, /queue/orders, ...)   only if that account is connected here
+        trade → public tape (no ids) + private fill to buyer and seller
+ OrderProcessor COMMIT ─► BookChangeListener ─► OrderBookBroadcaster (dirty set, flush every 250 ms,
+                                                 snapshot taken on the engine thread, only if subscribed)
+ WebSocketSessionRegistry: closes sessions whose token expired (code 4001); client refreshes token, reconnects
+```
+
+**Isolation.** The server decides who receives a private message: the principal is created from the verified
+token at CONNECT, and `/user/queue/x` is resolved by Spring to a destination unique to that session. A client
+cannot subscribe to `/user/{someone-else}/...` or to raw `/queue/...` names (refused), and cannot send at all.
+Public messages never contain account or order ids. `RealtimeIT` checks all of this with several concurrent
+users.
+
+**Why the principal is the account id.** Every event already carries the account id, so routing a push needs
+no database lookup per event, and an event can only reach the connections of that account.
+
+**Pushes are notifications, not the record.** They describe committed changes (they come from the outbox via
+Kafka) and the client uses them to update or re-fetch cached data; the REST API stays the source of truth, so
+a missed push is repaired by the next fetch.
+
+**Connection management.** STOMP heartbeats every 10 s both ways; send-time and buffer limits drop clients
+that cannot keep up; token-expiry closing; per-user session cap; client reconnects with exponential back-off
+(1 s → 30 s) and re-subscribes everything.
+
+**Leaderboard.** Return on virtual capital = (cash + holdings at the simulated price − opening balance) /
+opening balance. Ranked every 30 s; only accounts with at least one trade; never the market maker or admins;
+other users see display name, rank, % and trade count only.
+
+## 10. Frontend structure
 
 ```
 src/
@@ -387,7 +426,7 @@ answer.
 **Design tokens:** the palette is defined once in `styles/index.css` (`@theme`). Components use semantic utilities
 (`bg-surface`, `text-fg-muted`, `text-up`, `text-down`, `border-line`) rather than hex codes.
 
-## 10. Testing strategy
+## 11. Testing strategy
 
 | Level | Tool | Example |
 |-------|------|---------|
@@ -396,11 +435,12 @@ answer.
 | Integration | `@SpringBootTest` + embedded PostgreSQL 16 | `ExchangeProApplicationIT` boots the full app, runs Flyway, calls real HTTP endpoints |
 | Financial integration | `@SpringBootTest` over HTTP | `TradingIT` (settlement, P&L, idempotency, isolation), `TradingConcurrencyIT` (simultaneous double-spend, oversell, duplicate-key, multi-user conservation, restart) |
 | Messaging integration | Testcontainers Kafka + Redis | `EventsIT`: outbox atomicity, duplicate deliveries, consumer and relay restarts, dead letters, price cache, rate limits, health/metrics |
+| Real-time integration | STOMP client over real WebSocket | `RealtimeIT`: auth/expiry/session cap, refused subscriptions and sends, concurrent traders receive only their own pushes, public tape without ids, book pushes |
 | Frontend unit/component | Vitest, Testing Library | `SystemStatusPage.test.tsx` covers loading, data, DB down, backend unreachable and refresh |
 
 Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Failsafe).
 
-## 11. Decisions log
+## 12. Decisions log
 
 | # | Decision | Reason |
 |---|----------|--------|
@@ -438,3 +478,8 @@ Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Fails
 | D32 | Server-side watchlist (V6) instead of localStorage | "Connect every screen to the backend": follows the user across devices. |
 | D33 | Polling with TanStack Query in Phase 7, pushes in Phase 8 | Correct data now; a single place to swap in WebSocket updates later. |
 | D34 | BigInt decimal arithmetic in the UI | Order values and balance checks must match the backend exactly. |
+| D35 | JWT in the STOMP CONNECT frame, not in the URL | Browsers cannot set WebSocket headers; tokens in URLs leak into logs. |
+| D36 | Principal = account id; Spring user destinations | Routing without lookups; clients cannot address other users. |
+| D37 | Private pushes from Kafka, per-instance consumer group at latest offset | Only committed changes; works across instances; no replay of history to browsers. |
+| D38 | Coalesced full book snapshots instead of diffs | Simple, self-healing (a missed message is repaired by the next). |
+| D39 | Leaderboard shows % return only | Ranking without exposing anyone's money or positions. |

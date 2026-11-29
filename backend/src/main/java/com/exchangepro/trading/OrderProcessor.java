@@ -75,11 +75,13 @@ class OrderProcessor {
     private final TradeService trades;
     private final AuditService audit;
     private final TradingEvents events;
+    private final java.util.List<BookChangeListener> bookListeners;
     private final Clock clock;
 
     OrderProcessor(PlatformTransactionManager transactionManager, OrderRepository orders,
                    EngineStateRepository engineStates, AccountService accounts, PositionService positions,
-                   TradeService trades, AuditService audit, TradingEvents events, Clock clock) {
+                   TradeService trades, AuditService audit, TradingEvents events,
+                   org.springframework.beans.factory.ObjectProvider<BookChangeListener> bookListeners, Clock clock) {
         this.tx = new TransactionTemplate(transactionManager);
         this.orders = orders;
         this.engineStates = engineStates;
@@ -88,6 +90,7 @@ class OrderProcessor {
         this.trades = trades;
         this.audit = audit;
         this.events = events;
+        this.bookListeners = bookListeners.orderedStream().toList();
         this.clock = clock;
     }
 
@@ -104,6 +107,23 @@ class OrderProcessor {
     // ================================================================== place
 
     PlaceOutcome place(MatchingEngine engine, PlaceCommand cmd) {
+        PlaceOutcome outcome = placeInTransaction(engine, cmd);
+        bookChanged(engine.symbol()); // only reached after a successful COMMIT
+        return outcome;
+    }
+
+    /** Tells listeners (WebSocket book pushes) that a committed change touched this book. Never throws. */
+    private void bookChanged(String symbol) {
+        for (BookChangeListener l : bookListeners) {
+            try {
+                l.bookChanged(symbol);
+            } catch (RuntimeException ignored) {
+                // a push problem must never affect trading
+            }
+        }
+    }
+
+    private PlaceOutcome placeInTransaction(MatchingEngine engine, PlaceCommand cmd) {
         return tx.execute(status -> {
             var existing = orders.findByAccountIdAndIdempotencyKey(cmd.accountId(), cmd.idempotencyKey());
             if (existing.isPresent()) {
@@ -246,6 +266,12 @@ class OrderProcessor {
     record CancelCommand(UUID orderId, UUID accountId, UUID actorUserId) {}
 
     OrderResponse cancel(MatchingEngine engine, CancelCommand cmd) {
+        OrderResponse response = cancelInTransaction(engine, cmd);
+        bookChanged(engine.symbol());
+        return response;
+    }
+
+    private OrderResponse cancelInTransaction(MatchingEngine engine, CancelCommand cmd) {
         return tx.execute(status -> {
             TradingOrder order = orders.findByIdAndAccountId(cmd.orderId(), cmd.accountId())
                     .orElseThrow(() -> new ResourceNotFoundException("Order", cmd.orderId()));

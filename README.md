@@ -22,11 +22,26 @@ matched by a custom Java matching engine, and track their portfolio and profit/l
 | 5 | Trading APIs & double-entry ledger | ✅ Complete |
 | 6 | Kafka, Redis, transactional outbox | ✅ Complete |
 | 7 | React trading interface | ✅ Complete |
-| 8 | Real-time multi-user trading | ⏳ Next |
-| 9 | Administration, security, production engineering | — |
+| 8 | Real-time multi-user trading | ✅ Complete |
+| 9 | Administration, security, production engineering | ⏳ Next |
 | 10 | Final integration, testing, documentation | — |
 
 ## What works today
+
+**Phase 8 — real-time, multi-user**
+
+- **Authenticated WebSocket:** the browser sends its access token in the STOMP CONNECT frame; connections
+  without a valid token are refused, at most 5 per user, closed when the token expires (the client refreshes
+  the token and reconnects automatically, with exponential back-off), heartbeats detect dead connections.
+- **Private real-time channels** (only the owner's connections receive them): order status changes, own fills,
+  cash balance. Fed by a per-instance Kafka consumer of the Phase 6 events, so pushes work whichever backend
+  instance a user is connected to.
+- **Public real-time channels:** order book per instrument (coalesced, max 4 per second), anonymous trade tape,
+  quotes. Clients can never send messages, and cannot subscribe to anyone else's queues.
+- The UI updates the order book, recent trades, open orders, portfolio and balance from pushes (polling drops to
+  a 30 s safety net while connected) and toasts when a resting order executes.
+- **Leaderboard** (`/leaderboard`): rank by % return on virtual capital; other users see only display name, rank,
+  return and trade count, never money, holdings or orders. **Performance statistics** on the Portfolio page.
 
 **Phase 7 — React trading interface** (every screen reads real backend data; prices are SIMULATED)
 
@@ -250,6 +265,18 @@ curl -X POST http://localhost:8080/api/v1/orders   -H "Authorization: Bearer $TO
 Rejections that depend on the account (`INSUFFICIENT_FUNDS`, `INSUFFICIENT_SHARES`, `NO_LIQUIDITY`) return
 `201` with `status: REJECTED` and a `rejectReason`; invalid input returns `422 INVALID_ORDER` with a `reason`.
 
+### Phase 8: real-time and ranking
+
+| Kind | Destination / path | Who | Content |
+|------|--------------------|-----|---------|
+| WS | `/ws` + STOMP `CONNECT` with `Authorization: Bearer <token>` | signed-in users | the only way in |
+| WS | `/topic/market/quotes` | any user | quote batches |
+| WS | `/topic/market/orderbook/{symbol}` | any user | aggregated book snapshots |
+| WS | `/topic/market/trades/{symbol}` | any user | anonymous executions |
+| WS | `/user/queue/orders`, `/user/queue/trades`, `/user/queue/balance` | the owner only | own order updates, fills, cash |
+| GET | `/api/v1/leaderboard` | USER/ADMIN | top 50 + own rank (public fields only) |
+| GET | `/api/v1/portfolio/performance` | USER | own statistics |
+
 ### Phase 7 endpoints
 
 | Method | Path | Auth | Description |
@@ -393,10 +420,12 @@ The development budget is ₹0, and market data is licensed. Therefore:
 - The simulated market trades continuously (24×7, no NSE sessions or holidays); days are IST calendar days.
 - If the backend is stopped, the simulator resumes from the last stored price; the stopped period has no candles.
 - Quote bid/ask come from the simulator; the order book is real and is fed by the market maker and users.
-- Order book, recent trades, orders and portfolio refresh by polling (every 2-10 s) until they are pushed over
-  WebSocket in Phase 8.
+- The in-memory broker of Spring (simple broker) serves WebSocket clients of ONE instance. Private pushes work
+  across instances (Kafka), but order-book pushes come from the instance that runs the matching engine. A
+  multi-instance deployment would need an external STOMP broker relay (e.g. RabbitMQ).
+- Pushes are best effort (no replay of missed messages); on reconnect the screens re-read state over REST.
+- Leaderboard returns are recomputed every 30 s; display names are visible to other users on it.
 - Order and preference settings ("confirm orders", default order type) are stored per browser, not per account.
-- Market data over WebSocket is public and read-only for now; authenticated per-user channels come in Phase 8.
 
 - Login rate limiting is per IP only (no per-account lockout); behind a reverse proxy every user shares the
   proxy's IP until trusted proxy headers are configured (Phase 9).

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Panel } from '@/components/ui/Panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/States';
 import { HoldingsTable } from '@/components/trading/HoldingsTable';
+import { PerformancePanel } from '@/components/trading/PerformancePanel';
 import { PnlText } from '@/components/trading/OrderStatusBadge';
 import { usePortfolio } from '@/hooks/useTrading';
 import { formatInr, formatTimeIst } from '@/utils/format';
@@ -37,6 +38,7 @@ export function PortfolioPage() {
             <Stat label="Unrealized P&L" value={formatInr(p.unrealizedPnl)} pnl={p.unrealizedPnl} />
             <Stat label="Realized P&L" value={formatInr(p.realizedPnl)} pnl={p.realizedPnl} />
           </div>
+          <PerformancePanel />
           <Panel title={`Holdings (${p.holdings.length})`}>
             {p.holdings.length === 0 ? (
               <EmptyState

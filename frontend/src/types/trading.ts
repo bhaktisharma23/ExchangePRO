@@ -148,3 +148,47 @@ export function describeRejectReason(reason: string | undefined): string {
   if (!reason) return 'Rejected';
   return REJECT_REASONS[reason] ?? reason.toLowerCase().replaceAll('_', ' ');
 }
+
+/** Public leaderboard row: never cash, holdings or orders of other users. */
+export interface LeaderboardEntry {
+  rank: number;
+  displayName: string;
+  returnPercent: string;
+  trades: number;
+  you: boolean;
+}
+
+export interface Leaderboard {
+  asOf: string;
+  priceSource: string;
+  rankedTraders: number;
+  top: LeaderboardEntry[];
+  you?: LeaderboardEntry;
+}
+
+/** The current user's own statistics. */
+export interface Performance {
+  startingCapital: string;
+  totalEquity: string;
+  returnAmount: string;
+  returnPercent: string;
+  realizedPnl: string;
+  unrealizedPnl?: string;
+  ordersPlaced: number;
+  ordersFilled: number;
+  ordersPartiallyFilled: number;
+  ordersCancelled: number;
+  ordersRejected: number;
+  openOrders: number;
+  fillRatePercent: string;
+  trades: number;
+  buyTrades: number;
+  sellTrades: number;
+  turnover: string;
+  makerSharePercent: string;
+  instrumentsTraded: number;
+  bestHolding?: string;
+  worstHolding?: string;
+  rank?: number;
+  rankedTraders: number;
+}

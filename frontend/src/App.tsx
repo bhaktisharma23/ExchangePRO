@@ -4,6 +4,7 @@ import { AppShell } from '@/layouts/AppShell';
 import { GuestOnlyRoute, ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useSessionBootstrap } from '@/hooks/useSessionBootstrap';
 import { useMarketStream } from '@/hooks/useMarketData';
+import { useUserStreams } from '@/hooks/useRealtime';
 import { SystemStatusPage } from '@/pages/SystemStatusPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { RegisterPage } from '@/pages/RegisterPage';
@@ -15,6 +16,7 @@ import { PortfolioPage } from '@/pages/PortfolioPage';
 import { OrdersPage } from '@/pages/OrdersPage';
 import { TradesPage } from '@/pages/TradesPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { LeaderboardPage } from '@/pages/LeaderboardPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 
 // The chart library is large; load the trading terminal (and the chart) only when it is first opened.
@@ -37,6 +39,7 @@ function InstrumentRedirect() {
 export function App() {
   useSessionBootstrap();
   useMarketStream();
+  useUserStreams();
 
   return (
     <Routes>
@@ -51,6 +54,7 @@ export function App() {
         <Route path="portfolio" element={protect(<PortfolioPage />)} />
         <Route path="orders" element={protect(<OrdersPage />)} />
         <Route path="trades" element={protect(<TradesPage />)} />
+        <Route path="leaderboard" element={protect(<LeaderboardPage />)} />
         <Route path="account" element={protect(<AccountPage />)} />
         <Route path="settings" element={protect(<SettingsPage />)} />
         <Route path="login" element={<GuestOnlyRoute><LoginPage /></GuestOnlyRoute>} />

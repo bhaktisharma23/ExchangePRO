@@ -184,6 +184,11 @@ exchangepro:
     auth:                                  # per IP: burst of 10 logins/registrations, then 1 every 6 s
       capacity: 10
       refill-per-second: 0.1667
+  realtime:
+    max-sessions-per-user: 5                 # more browser tabs than this are refused
+    heartbeat: PT10S                         # STOMP heartbeats both ways: dead connections detected in ~20 s
+    expiry-check-interval: PT15S             # close connections whose access token expired
+    book-push-interval: PT0.25S              # at most 4 order-book pushes per instrument per second
   account:
     initial-balance: 100000.00                       # INR 1,00,000 virtual funds for every new account
   admin:

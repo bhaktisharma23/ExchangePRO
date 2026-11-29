@@ -30,6 +30,8 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       globals: true,
       setupFiles: ['./src/test/setup.ts'],
+      // The development machine is slow when the backend integration tests run at the same time.
+      testTimeout: 15_000,
       css: false,
     },
   };

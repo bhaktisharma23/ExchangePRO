@@ -17,14 +17,23 @@ const portfolio = {
   }],
 };
 
+const performance = {
+  startingCapital: '100000.0000', totalEquity: '99997.7500', returnAmount: '-2.2500', returnPercent: '0.00', realizedPnl: '120.0000',
+  unrealizedPnl: '-2.2500', ordersPlaced: 8, ordersFilled: 5, ordersPartiallyFilled: 0, ordersCancelled: 2, ordersRejected: 1,
+  openOrders: 0, fillRatePercent: '62.50', trades: 6, buyTrades: 4, sellTrades: 2, turnover: '25000.0000', makerSharePercent: '16.67',
+  instrumentsTraded: 2, bestHolding: 'INFY', worstHolding: 'INFY', rank: 4, rankedTraders: 10,
+};
+
 describe('PortfolioPage', () => {
   beforeEach(() => useAuthStore.getState().setSession(authResponse()));
 
   it('shows totals and holdings with average price and P&L, labelled as simulated', async () => {
-    mockFetchRoutes({ 'GET /api/v1/portfolio': json(portfolio) });
+    mockFetchRoutes({ 'GET /api/v1/portfolio': json(portfolio), 'GET /api/v1/portfolio/performance': json(performance) });
     renderWithProviders(<PortfolioPage />);
 
     expect(await screen.findByText('₹99,997.75')).toBeInTheDocument();
+    expect(await screen.findByText('#4 of 10')).toBeInTheDocument();
+    expect(screen.getByText('6 (4 buy / 2 sell)')).toBeInTheDocument();
     const row = screen.getByRole('link', { name: 'INFY' }).closest('tr')!;
     expect(within(row).getByText('1,774.75')).toBeInTheDocument();
     expect(within(row).getByText('-₹2.25 (-0.03%)')).toHaveClass('text-down');
@@ -33,7 +42,7 @@ describe('PortfolioPage', () => {
   });
 
   it('has a helpful empty state', async () => {
-    mockFetchRoutes({ 'GET /api/v1/portfolio': json({ ...portfolio, holdings: [] }) });
+    mockFetchRoutes({ 'GET /api/v1/portfolio': json({ ...portfolio, holdings: [] }), 'GET /api/v1/portfolio/performance': json(performance) });
     renderWithProviders(<PortfolioPage />);
     expect(await screen.findByText('You do not hold any shares yet')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open the trading terminal' })).toHaveAttribute('href', '/trade/RELIANCE');

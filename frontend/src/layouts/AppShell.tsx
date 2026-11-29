@@ -19,6 +19,7 @@ const NAV = [
   { to: '/portfolio', label: 'Portfolio', trader: true },
   { to: '/orders', label: 'Orders', trader: true },
   { to: '/trades', label: 'Trades', trader: true },
+  { to: '/leaderboard', label: 'Leaderboard' },
 ];
 
 /** Application frame: navigation, search, balance, notifications and session controls; routed content; footer. */

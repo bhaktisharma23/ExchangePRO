@@ -274,12 +274,28 @@ class MarketDataIT {
         return client;
     }
 
+    private String accessToken;
+
+    /** Since Phase 8 every WebSocket connection must authenticate: register a user once and reuse its token. */
+    @SuppressWarnings("rawtypes")
+    private String token() {
+        if (accessToken == null) {
+            Map body = http.postForEntity("/api/v1/auth/register", Map.of("email",
+                    "ws-" + java.util.UUID.randomUUID() + "@example.com", "password", "Password123",
+                    "displayName", "WS Tester"), Map.class).getBody();
+            accessToken = (String) body.get("accessToken");
+        }
+        return accessToken;
+    }
+
     private StompSession connect(String origin) throws Exception {
         WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
         if (origin != null) {
             headers.setOrigin(origin);
         }
-        return stompClient().connectAsync("ws://localhost:" + port + "/ws", headers,
+        StompHeaders connectHeaders = new StompHeaders();
+        connectHeaders.add("Authorization", "Bearer " + token());
+        return stompClient().connectAsync("ws://localhost:" + port + "/ws", headers, connectHeaders,
                 new StompSessionHandlerAdapter() {}).get(5, TimeUnit.SECONDS);
     }
 

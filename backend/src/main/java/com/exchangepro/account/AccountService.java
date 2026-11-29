@@ -101,6 +101,12 @@ public class AccountService {
         return loadForUser(userId).getId();
     }
 
+    /** The user's trading account id, or empty for users without one (administrators). */
+    @Transactional(readOnly = true)
+    public Optional<UUID> findAccountIdForUser(UUID userId) {
+        return accountRepository.findByUserId(userId).map(Account::getId);
+    }
+
     @Transactional(readOnly = true)
     public Optional<Account> findMarketMakerAccount() {
         return accountRepository.findFirstByKind(AccountKind.MARKET_MAKER);
