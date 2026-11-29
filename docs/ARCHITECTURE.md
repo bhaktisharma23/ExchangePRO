@@ -167,7 +167,53 @@ at startup until a provider whose licence permits free multi-user display is int
 **WebSocket security.** STOMP clients may only SUBSCRIBE to `/topic/market/**` and may never SEND. Without that
 rule a simple broker relays client messages to all subscribers, letting anyone broadcast fake prices (tested).
 
-## 6. Frontend structure
+## 6. Matching engine (Phase 4)
+
+```
+ submit(order) ─► MatchingEngineService ── partition = floorMod(hash(symbol), N) ──┐
+                                                                                  ▼
+        ┌─ partition 0 (1 thread, bounded FIFO queue) ─► MatchingEngine[RELIANCE], MatchingEngine[TCS] …
+        ├─ partition 1 (1 thread, bounded FIFO queue) ─► MatchingEngine[INFY] …
+        └─ partition N-1 …
+                       each MatchingEngine owns one OrderBook and a per-instrument sequence counter
+ result: CompletableFuture<MatchResult>   +   EngineEventListener.onEvents(symbol, events)  (Phase 5/6)
+```
+
+**Order book** (`orderbook.OrderBook`): `TreeMap<price, PriceLevel>` for bids (descending) and asks (ascending);
+each `PriceLevel` is a `LinkedHashMap<orderId, BookOrder>` — FIFO iteration for time priority plus O(1) removal
+for cancels; a `HashMap<orderId, BookOrder>` index finds an order to cancel. Best price is O(log P) for P price
+levels.
+
+**Algorithm** (`matching.MatchingEngine.match`):
+
+```
+while incoming has quantity left:
+    maker = best order on the opposite side          # best price, then earliest sequence
+    if none, or incoming is LIMIT and maker.price is worse than its limit: stop
+    qty = min(incoming.remaining, maker.remaining)
+    trade qty at maker.price                           # resting order sets the price
+    emit TradeExecuted, maker fill event, taker fill event
+LIMIT remainder → rests in the book (OPEN / PARTIALLY_FILLED)
+MARKET remainder → cancelled (INSUFFICIENT_LIQUIDITY); MARKET with no liquidity at all → REJECTED
+```
+
+**Time priority by sequence number, not clock.** Two orders can share a millisecond; a per-instrument counter
+cannot tie, and it also numbers every event (gapless), which later lets consumers detect lost or duplicated events.
+
+**Why single-writer?** Matching must be serial per book (each decision depends on the previous one). Instead of
+locking a shared book, each book has exactly one owner thread, so the engine code is lock-free, deterministic and
+easy to reason about; parallelism comes from running different instruments on different threads. Tests verify
+that only one thread ever touches a given instrument and that a concurrent run equals a single-threaded replay.
+
+**Safety rails:** validation with explicit `RejectReason`s (lot size, tick size, quantity/price caps, missing
+fields, market-with-price, duplicate order id within a 100 000-order window); owner check on cancel; bounded queues
+(`MatchingEngineBusyException` → HTTP 503 in Phase 5).
+
+**Verification:** rule tests per requirement; differential fuzzing (real engine vs a naive list-scanning reference,
+5 seeds × 30 000 operations, invariants checked after every step); concurrency tests (16 producer threads × 8
+instruments, cancel-vs-fill races, back-pressure, partition isolation); benchmark harness.
+
+## 7. Frontend structure
 
 ```
 src/
@@ -194,7 +240,7 @@ cache, which handles caching, refetching and loading/error states. Zustand is re
 **Design tokens:** the palette is defined once in `styles/index.css` (`@theme`). Components use semantic utilities
 (`bg-surface`, `text-fg-muted`, `text-up`, `text-down`, `border-line`) rather than hex codes.
 
-## 7. Testing strategy
+## 8. Testing strategy
 
 | Level | Tool | Example |
 |-------|------|---------|
@@ -205,7 +251,7 @@ cache, which handles caching, refetching and loading/error states. Zustand is re
 
 Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Failsafe).
 
-## 8. Decisions log
+## 9. Decisions log
 
 | # | Decision | Reason |
 |---|----------|--------|
@@ -223,4 +269,8 @@ Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Fails
 | D13 | Store 1m + 1d candles, aggregate 5m/15m/1h in SQL | One source of truth; no duplicated rollups to keep consistent. |
 | D14 | One WebSocket message per tick with all quotes | Constant message rate per client regardless of instrument count (~17 KB/s). |
 | D15 | Chart library loaded lazily | Keeps the initial bundle small (chart chunk ≈ 55 KB gzipped). |
+| D16 | Partitioned single-thread executors for matching | Lock-free, deterministic books; instruments in parallel; bounded memory. |
+| D17 | Trade price = resting order's price | Standard exchange rule; incoming orders get price improvement, never a worse price. |
+| D18 | Market order: reject if no liquidity, cancel unfilled remainder | Market orders never rest; nothing silently left open. |
+| D19 | Benchmark as a tagged JUnit harness, not JMH | No extra build plugin; adequate for indicative numbers (JMH listed as future work). |
 | D11 | Display names allow Unicode letters **and combining marks** | Devanagari and other Indic vowel signs are marks (`\p{M}`); without them Hindi names were rejected (caught by a test). |

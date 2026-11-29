@@ -18,8 +18,8 @@ matched by a custom Java matching engine, and track their portfolio and profit/l
 | 1 | Project foundation & architecture | ✅ Complete |
 | 2 | Authentication, users, virtual accounts | ✅ Complete |
 | 3 | Instruments & market-data simulation | ✅ Complete |
-| 4 | Custom Java matching engine | ⏳ Next |
-| 5 | Trading APIs & double-entry ledger | — |
+| 4 | Custom Java matching engine | ✅ Complete |
+| 5 | Trading APIs & double-entry ledger | ⏳ Next |
 | 6 | Kafka, Redis, transactional outbox | — |
 | 7 | React trading interface | — |
 | 8 | Real-time multi-user trading | — |
@@ -27,6 +27,18 @@ matched by a custom Java matching engine, and track their portfolio and profit/l
 | 10 | Final integration, testing, documentation | — |
 
 ## What works today
+
+**Phase 4 — custom matching engine** (backend only; order APIs and the ledger connect to it in Phase 5)
+
+- Limit order book per instrument: bids by highest price, asks by lowest, FIFO within a price; O(1) cancel.
+- Price-time priority matching for MARKET and LIMIT, BUY and SELL; partial and full fills; trades at the resting
+  order's price; market-order remainders cancelled; owner-checked cancellation; explicit reject reasons.
+- Single-writer concurrency: each instrument is owned by one partition thread; instruments run in parallel;
+  bounded queues give back-pressure.
+- Verified by rule tests, differential fuzzing against a reference engine (150 000 random operations), and
+  multi-threaded tests. Benchmark: ~190 000 orders/s on one instrument (p50 ≈ 2.6 µs), ~370 000 orders/s across
+  8 instruments on this development laptop.
+
 
 **Phase 3 — instruments and simulated market data**
 
@@ -199,6 +211,7 @@ repository-root `.env` file. Docker Compose reads `.env` automatically.
 | `MARKET_SIMULATION_TICK_INTERVAL` | `PT1S` | Backend | Time between price updates |
 | `MARKET_SIMULATION_TIME_SCALE` | `2` | Backend | Simulation speed (1 = realistic volatility per real second) |
 | `MARKET_SIMULATION_SEED` | `20260101` | Backend | Random seed; same seed ⇒ same price paths |
+| `MATCHING_PARTITIONS` | `4` | Backend | Matching-engine worker threads (each instrument always uses the same one) |
 | `MARKET_DATA_MODE` | `SIMULATION` | Backend | `SIMULATION` only; `REAL` is refused at startup until a licensed provider exists |
 | `VITE_DEV_BACKEND_URL` | `http://localhost:8080` | Frontend (dev) | Target of the Vite dev proxy |
 | `VITE_API_BASE_URL` | _(empty = same origin)_ | Frontend | Absolute API base URL for production builds |
@@ -216,6 +229,13 @@ cd backend
 Integration tests use **Zonky embedded PostgreSQL**: real PostgreSQL 16 binaries downloaded through Maven and
 started in-process, so they run **without Docker**. Testcontainers will be added when Docker-based services
 (Kafka, Redis) arrive in Phase 6.
+
+### Matching-engine benchmark (optional, ~30 s)
+
+```bash
+cd backend
+./mvnw test -Dtest=MatchingEngineBenchmark -Dsurefire.excludedGroups=
+```
 
 ### Frontend
 
@@ -244,6 +264,10 @@ The development budget is ₹0, and market data is licensed. Therefore:
 3. No scraping of NSE/BSE websites, no paid APIs, no redistribution of personal API access.
 
 ## Known limitations
+
+- The matching engine is in-memory only in Phase 4: the order book is lost on restart. Phase 5 persists orders
+  and rebuilds books on start-up.
+- No self-trade prevention yet: a user's buy can match their own sell.
 
 - The simulated market trades continuously (24×7, no NSE sessions or holidays); days are IST calendar days.
 - If the backend is stopped, the simulator resumes from the last stored price; the stopped period has no candles.

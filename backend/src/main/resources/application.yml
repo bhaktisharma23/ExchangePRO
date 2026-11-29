@@ -108,6 +108,11 @@ exchangepro:
       ttl: ${REFRESH_TOKEN_TTL:P7D}
       cookie-name: ep_refresh
       cookie-secure: ${REFRESH_COOKIE_SECURE:true}
+  matching:
+    partitions: ${MATCHING_PARTITIONS:4}       # single-threaded workers; each instrument always uses the same one
+    queue-capacity: 10000                       # pending commands per worker before back-pressure (HTTP 503)
+    max-order-quantity: 1000000                 # fat-finger guard (shares)
+    max-price: 10000000                         # fat-finger guard (INR)
   account:
     initial-balance: 100000.00                       # INR 1,00,000 virtual funds for every new account
   admin:

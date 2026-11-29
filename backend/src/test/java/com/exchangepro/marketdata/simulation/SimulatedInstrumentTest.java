@@ -13,7 +13,7 @@ class SimulatedInstrumentTest {
 
     private static final BigDecimal TICK = new BigDecimal("0.05");
     private static final double DT = 1.0 / (365 * 24 * 3600);
-    private final InstrumentDefinition def = new InstrumentDefinition(UUID.randomUUID(), "TEST", "Test Ltd", TICK,
+    private final InstrumentDefinition def = new InstrumentDefinition(UUID.randomUUID(), "TEST", "Test Ltd", TICK, 1,
             new BigDecimal("1000"), new BigDecimal("0.25"), 1_000_000);
 
     private SimulatedInstrument newInstrument(Instant now) {
