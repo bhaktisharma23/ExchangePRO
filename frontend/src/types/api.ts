@@ -8,4 +8,6 @@ export interface ProblemDetail {
   correlationId?: string;
   timestamp?: string;
   errors?: { field: string; message: string }[];
+  /** e.g. INVALID_ORDER: which rule was broken */
+  reason?: string;
 }

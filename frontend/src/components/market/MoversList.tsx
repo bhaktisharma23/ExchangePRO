@@ -11,7 +11,7 @@ export function MoversList({ quotes, metric }: { quotes: Quote[]; metric: 'chang
         const dir = direction(q.changePercent);
         return (
           <li key={q.symbol} className="flex items-center justify-between py-1.5">
-            <Link to={`/instruments/${encodeURIComponent(q.symbol)}`} className="font-semibold hover:text-accent">
+            <Link to={`/trade/${encodeURIComponent(q.symbol)}`} className="font-semibold hover:text-accent">
               {q.symbol}
             </Link>
             <span className="num font-mono">

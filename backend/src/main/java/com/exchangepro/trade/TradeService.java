@@ -23,6 +23,14 @@ public class TradeService {
         repository.save(TradeRecord.from(trade));
     }
 
+    /** Latest executions of a symbol, newest first, without any account information. */
+    @Transactional(readOnly = true)
+    public java.util.List<PublicTradeResponse> recent(String symbol, int limit) {
+        return repository.findBySymbolOrderByEngineSequenceDesc(symbol,
+                org.springframework.data.domain.PageRequest.of(0, limit)).stream()
+                .map(PublicTradeResponse::from).toList();
+    }
+
     /** The account's executions, newest first, optionally for one symbol or one order. */
     @Transactional(readOnly = true)
     public Page<TradeResponse> history(UUID accountId, String symbol, UUID orderId, Pageable pageable) {

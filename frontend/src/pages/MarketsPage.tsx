@@ -6,6 +6,7 @@ import { QuoteTable } from '@/components/market/QuoteTable';
 import { MoversList } from '@/components/market/MoversList';
 import { useMarketOverview } from '@/hooks/useMarketData';
 import { useMarketStore } from '@/stores/marketStore';
+import { useAuthStore } from '@/stores/authStore';
 import { breadth, filterQuotes, movers } from '@/utils/market';
 import { describeError } from '@/utils/apiErrors';
 
@@ -14,6 +15,7 @@ export function MarketsPage() {
   const { isPending, error } = useMarketOverview();
   const quoteMap = useMarketStore((s) => s.quotes);
   const [filter, setFilter] = useState('');
+  const isTrader = useAuthStore((st) => st.user !== null);
 
   const quotes = useMemo(() => Object.values(quoteMap).sort((a, b) => a.symbol.localeCompare(b.symbol)), [quoteMap]);
   const stats = useMemo(() => breadth(quotes), [quotes]);
@@ -65,7 +67,7 @@ export function MarketsPage() {
               />
             }
           >
-            <QuoteTable quotes={visible} />
+            <QuoteTable quotes={visible} showWatch={isTrader} />
           </Panel>
         </>
       )}

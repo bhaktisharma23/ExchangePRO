@@ -368,6 +368,22 @@ directly and contain no business rules. They render state that hooks and service
 cache, which handles caching, refetching and loading/error states. Zustand is reserved for pure UI/client state
 (e.g. the auth session and the selected instrument).
 
+**Trading terminal (Phase 7).** `TradePage` composes independent panels, each owning its query: chart
+(`useCandles`), order book (`useOrderBook`, 2 s), recent trades (3 s), open orders (5 s), portfolio (10 s),
+account, watchlist. The live quote comes from the WebSocket store. Panels fail and retry independently, so one
+slow endpoint never blanks the terminal. Polling intervals live in one place (`POLL` in `useTrading.ts`) and
+are replaced by pushes in Phase 8.
+
+**Money in the browser.** `utils/decimal.ts` turns API decimal strings into BigInt counts of 1/10,000 and back,
+so order values, comparisons with the available cash and tick checks are exact. Formatting passes strings
+straight to `Intl.NumberFormat`.
+
+**Placing an order.** The ticket validates locally (`utils/orderForm.ts`), optionally confirms in a native
+`<dialog>`, and sends `Idempotency-Key` = a UUID generated per order. TanStack Query retries only when the
+outcome is unknown (no response, `TRADING_BUSY`) and reuses the same variables, therefore the same key; the
+backend then returns the original order instead of placing another. A new key is created after a definitive
+answer.
+
 **Design tokens:** the palette is defined once in `styles/index.css` (`@theme`). Components use semantic utilities
 (`bg-surface`, `text-fg-muted`, `text-up`, `text-down`, `border-line`) rather than hex codes.
 
@@ -419,3 +435,6 @@ Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Fails
 | D29 | Rate limiting fails open | An outage of a protective cache should not stop trading; it is logged and counted. |
 | D30 | Testcontainers for Kafka/Redis, Zonky kept for PostgreSQL | Real brokers in tests; existing fast database setup unchanged. |
 | D31 | Redis caches with typed serializers, no default typing | Avoids polymorphic-deserialization vulnerabilities. |
+| D32 | Server-side watchlist (V6) instead of localStorage | "Connect every screen to the backend": follows the user across devices. |
+| D33 | Polling with TanStack Query in Phase 7, pushes in Phase 8 | Correct data now; a single place to swap in WebSocket updates later. |
+| D34 | BigInt decimal arithmetic in the UI | Order values and balance checks must match the backend exactly. |

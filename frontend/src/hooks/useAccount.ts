@@ -6,7 +6,8 @@ export const accountQueryKey = (userId: string | undefined) => ['account', 'me',
 
 /** The signed-in user's virtual account. The user id is part of the key so caches never leak across users. */
 export function useMyAccount() {
-  const userId = useAuthStore((s) => s.user?.id);
+  // Administrators have no trading account: the query stays idle for them.
+  const userId = useAuthStore((s) => (s.user?.role === 'USER' ? s.user.id : undefined));
   return useQuery({
     queryKey: accountQueryKey(userId),
     queryFn: ({ signal }) => accountApi.getMyAccount(signal),

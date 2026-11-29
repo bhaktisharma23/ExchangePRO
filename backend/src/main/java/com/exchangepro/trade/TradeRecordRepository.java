@@ -44,5 +44,7 @@ interface TradeRecordRepository extends JpaRepository<TradeRecord, UUID> {
 
     List<TradeRecord> findBySymbolOrderByEngineSequence(String symbol);
 
+    List<TradeRecord> findBySymbolOrderByEngineSequenceDesc(String symbol, org.springframework.data.domain.Pageable page);
+
     long countBySymbol(String symbol);
 }

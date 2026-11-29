@@ -21,12 +21,33 @@ matched by a custom Java matching engine, and track their portfolio and profit/l
 | 4 | Custom Java matching engine | ✅ Complete |
 | 5 | Trading APIs & double-entry ledger | ✅ Complete |
 | 6 | Kafka, Redis, transactional outbox | ✅ Complete |
-| 7 | React trading interface | ⏳ Next |
-| 8 | Real-time multi-user trading | — |
+| 7 | React trading interface | ✅ Complete |
+| 8 | Real-time multi-user trading | ⏳ Next |
 | 9 | Administration, security, production engineering | — |
 | 10 | Final integration, testing, documentation | — |
 
 ## What works today
+
+**Phase 7 — React trading interface** (every screen reads real backend data; prices are SIMULATED)
+
+| Screen | Route | What it does |
+|--------|-------|--------------|
+| Trading terminal | `/trade/:symbol` | Price and change, candlestick chart with timeframes, order book (click a level to use its price), recent trades, buy/sell ticket, open orders with cancel, funds, holdings, watchlist |
+| Market overview | `/markets` | Breadth, movers, all quotes (live), watch stars |
+| Instrument explorer | `/instruments` | Search by symbol/company, sector filter, paging |
+| Watchlist | `/watchlist` | Saved on the server per user, live quotes |
+| Portfolio | `/portfolio` | Equity, cash, invested, unrealized and realized P&L, holdings |
+| Orders | `/orders` | Open (cancellable, with confirmation) and completed orders |
+| Trade history | `/trades` | Every execution, MAKER/TAKER |
+| Account | `/account` | Balances and the account statement (ledger lines) |
+| Settings | `/settings` | Display name, order confirmation, default order type, sign out |
+
+- The order ticket validates exactly (lot size, tick size, cash, shares), shows the exact order value using integer
+  decimal arithmetic (no floating point), asks for confirmation, and sends a fresh `Idempotency-Key` per order:
+  retries after a lost connection reuse it, so an order is never placed twice.
+- Toasts for order results, confirmation dialogs, loading skeletons, empty and error states with retry, a
+  notifications bell (Phase 6 notifications), and a responsive layout (collapsible menu on small screens).
+- Leaderboard (Phase 8) and admin dashboard (Phase 9) are not in the menu yet.
 
 **Phase 6 — Kafka, Redis, transactional outbox**
 
@@ -229,6 +250,15 @@ curl -X POST http://localhost:8080/api/v1/orders   -H "Authorization: Bearer $TO
 Rejections that depend on the account (`INSUFFICIENT_FUNDS`, `INSUFFICIENT_SHARES`, `NO_LIQUIDITY`) return
 `201` with `status: REJECTED` and a `rejectReason`; invalid input returns `422 INVALID_ORDER` with a `reason`.
 
+### Phase 7 endpoints
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/v1/market/orderbook/{symbol}?depth=1..50` | USER/ADMIN | Aggregated price levels (no owners) |
+| GET | `/api/v1/market/trades/{symbol}?limit=1..100` | USER/ADMIN | Latest executions, anonymous |
+| GET | `/api/v1/watchlist` | USER/ADMIN | Own watchlist |
+| PUT / DELETE | `/api/v1/watchlist/{symbol}` | USER/ADMIN | Add (idempotent, max 50) / remove |
+
 ### Phase 6 endpoints
 
 | Method | Path | Auth | Description |
@@ -363,7 +393,9 @@ The development budget is ₹0, and market data is licensed. Therefore:
 - The simulated market trades continuously (24×7, no NSE sessions or holidays); days are IST calendar days.
 - If the backend is stopped, the simulator resumes from the last stored price; the stopped period has no candles.
 - Quote bid/ask come from the simulator; the order book is real and is fed by the market maker and users.
-  There is no REST endpoint for the order book yet (Phase 7/8).
+- Order book, recent trades, orders and portfolio refresh by polling (every 2-10 s) until they are pushed over
+  WebSocket in Phase 8.
+- Order and preference settings ("confirm orders", default order type) are stored per browser, not per account.
 - Market data over WebSocket is public and read-only for now; authenticated per-user channels come in Phase 8.
 
 - Login rate limiting is per IP only (no per-account lockout); behind a reverse proxy every user shares the

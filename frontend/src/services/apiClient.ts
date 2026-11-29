@@ -14,6 +14,8 @@ export class ApiError extends Error {
   readonly code?: string;
   readonly correlationId?: string;
   readonly fieldErrors: { field: string; message: string }[];
+  /** Machine-readable detail for some errors, e.g. the rule an INVALID_ORDER broke ("PRICE_NOT_ON_TICK"). */
+  readonly reason?: string;
 
   constructor(message: string, status: number, problem?: Partial<ProblemDetail>) {
     super(message);
@@ -22,6 +24,7 @@ export class ApiError extends Error {
     this.code = problem?.code;
     this.correlationId = problem?.correlationId;
     this.fieldErrors = problem?.errors ?? [];
+    this.reason = problem?.reason;
   }
 
   get isNetworkError(): boolean {
@@ -35,6 +38,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Attach the access token and transparently refresh it on 401. Default true. */
   authenticated?: boolean;
+  /** Extra request headers, e.g. Idempotency-Key. */
+  headers?: Record<string, string>;
 }
 
 /**
@@ -91,7 +96,7 @@ function withCrossTabLock<T>(task: () => Promise<T>): Promise<T> {
 }
 
 async function send<T>(path: string, options: RequestOptions, authenticated: boolean): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   const token = useAuthStore.getState().accessToken;
   if (authenticated && token) headers.Authorization = `Bearer ${token}`;

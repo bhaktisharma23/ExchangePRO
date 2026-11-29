@@ -23,7 +23,7 @@ export function InstrumentSearch() {
   function go(symbol: string) {
     setText('');
     setOpen(false);
-    navigate(`/instruments/${encodeURIComponent(symbol)}`);
+    navigate(`/trade/${encodeURIComponent(symbol)}`);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
