@@ -3,6 +3,7 @@ package com.exchangepro.portfolio;
 import com.exchangepro.account.AccountResponse;
 import com.exchangepro.account.AccountService;
 import com.exchangepro.common.money.Money;
+import com.exchangepro.infrastructure.redis.LatestPriceCache;
 import com.exchangepro.marketdata.LiveMarketState;
 import com.exchangepro.marketdata.MarketDataService;
 import com.exchangepro.portfolio.PortfolioResponse.Holding;
@@ -23,13 +24,31 @@ public class PortfolioService {
     private final PositionService positions;
     private final LiveMarketState market;
     private final MarketDataService marketData;
+    private final LatestPriceCache priceCache;
 
     public PortfolioService(AccountService accounts, PositionService positions, LiveMarketState market,
-                            MarketDataService marketData) {
+                            MarketDataService marketData, LatestPriceCache priceCache) {
         this.accounts = accounts;
         this.positions = positions;
         this.market = market;
         this.marketData = marketData;
+        this.priceCache = priceCache;
+    }
+
+    /**
+     * Latest price: this instance's simulator state if it has one, otherwise the shared Redis cache (an instance
+     * that does not run the simulator). If Redis is unavailable too, the holding is shown without a price.
+     */
+    private BigDecimal latestPrice(String symbol) {
+        BigDecimal local = market.get(symbol).map(s -> s.quote().lastPrice()).orElse(null);
+        if (local != null) {
+            return local;
+        }
+        try {
+            return priceCache.get(symbol).map(LatestPriceCache.CachedPrice::lastPrice).orElse(null);
+        } catch (RuntimeException redisUnavailable) {
+            return null;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -46,7 +65,7 @@ public class PortfolioService {
             if (p.getQuantity() == 0) {
                 continue; // closed position: only its realized P&L still counts
             }
-            BigDecimal last = market.get(p.getSymbol()).map(s -> s.quote().lastPrice()).orElse(null);
+            BigDecimal last = latestPrice(p.getSymbol());
             invested = invested.add(p.getCostBasis());
             BigDecimal value = null;
             BigDecimal unrealized = null;

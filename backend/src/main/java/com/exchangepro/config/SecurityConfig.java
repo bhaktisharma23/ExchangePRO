@@ -1,6 +1,8 @@
 package com.exchangepro.config;
 
 import com.exchangepro.auth.ProblemDetailsSecurityHandlers;
+import com.exchangepro.infrastructure.redis.RateLimitFilter;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -13,6 +15,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -38,7 +41,8 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain apiSecurityFilterChain(HttpSecurity http,
                                                JwtAuthenticationConverter jwtAuthenticationConverter,
-                                               ProblemDetailsSecurityHandlers handlers) throws Exception {
+                                               ProblemDetailsSecurityHandlers handlers,
+                                               ObjectProvider<RateLimitFilter> rateLimitFilter) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
@@ -52,6 +56,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/system/status").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator/metrics/**").hasRole("ADMIN")
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/error").permitAll()
                         // WebSocket handshake. Phase 3 serves only public, read-only, simulated market data;
@@ -67,6 +72,8 @@ public class SecurityConfig {
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(handlers.authenticationEntryPoint())
                         .accessDeniedHandler(handlers.accessDeniedHandler()));
+        // After the token check, so per-user limits know who the user is. (Absent in web-slice tests.)
+        rateLimitFilter.ifAvailable(f -> http.addFilterAfter(f, BearerTokenAuthenticationFilter.class));
         return http.build();
     }
 

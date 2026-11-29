@@ -285,7 +285,66 @@ is created with virtual cash and share inventory (issuance audited). Every 15 s 
 around the simulated bid/ask, re-quoting only when a quote drifts > 0.10 % and never crossing itself. It uses the
 public `TradingService`, so it obeys exactly the same rules as users.
 
-## 8. Frontend structure
+## 8. Events, Kafka and Redis (Phase 6)
+
+```
+ order transaction (engine thread)                      outbox-relay thread
+ ─────────────────────────────────                      ───────────────────
+ orders, trades, ledger, positions ─┐                   SELECT … FOR UPDATE SKIP LOCKED
+ INSERT outbox_events (same tx)  ───┴─ COMMIT ────────► send to Kafka (acks=all, idempotent producer)
+                                                        mark published · stop batch at first failure
+                                                                 │
+        ┌────────────────────────────────────────────────────────┴───────────────┐
+   exchangepro.orders  (key = account)   exchangepro.trades (key = symbol)   exchangepro.balances
+        │                                                                     (consumers: Phase 8)
+   NotificationConsumer ── processed_events + notification in ONE tx ── duplicate? skip
+        │ fails → retry 0.5 s, 1 s, 2 s … → exchangepro.orders.DLT      poison → DLT immediately
+
+ simulator ── MarketPriceUpdated (no outbox, latest wins) ──► exchangepro.market-prices (compacted)
+                                                              └─► PriceCacheConsumer ─► Redis (newest only)
+```
+
+**Why an outbox?** A database commit and a Kafka send cannot be atomic together. Writing the event as a row
+in the business transaction means an event exists exactly when its change was committed; the relay turns that
+into at-least-once delivery. A crash between "Kafka acknowledged" and "marked published" re-sends the event,
+which is why every consumer is idempotent. We never claim exactly-once end to end.
+
+**Ordering.** Events are published in `sequence_number` order and the relay stops at the first failure, so a
+later event is never published before an earlier one. Keys (account id for orders/balances, symbol for trades
+and prices) keep each entity's events on one partition, and Kafka preserves order within a partition.
+
+**Idempotency, two ways.** The notification consumer records the event id in `processed_events` in the same
+transaction as the notification (a duplicate finds the row and does nothing). The price cache needs no table:
+its Lua script only stores a price that is newer than the stored one.
+
+**Retries and dead letters.** Spring Kafka's `DefaultErrorHandler` retries a failing record with exponential
+back-off (the partition pauses, so order is kept), then publishes it to `<topic>.DLT` with the exception in
+headers and commits the offset. `PoisonEventException` (bad JSON, unknown type, newer schema version) skips the
+retries. Offsets are committed per record after successful processing (`ack-mode: record`).
+
+**Versioning.** Every message has an envelope with `eventType` and `eventVersion`. Adding optional fields keeps
+the version (consumers ignore unknown fields); breaking changes bump it, and consumers dead-letter versions they
+do not understand instead of misreading them.
+
+**Redis, and why.** Each use is something that must be shared by all backend instances:
+
+| Use | Strategy | If Redis is down |
+|-----|----------|------------------|
+| Rate limiting (orders per user, auth per IP) | token bucket, atomic Lua script, Redis clock | requests allowed (fail open), metric + warning |
+| Instrument master data | cache-aside (`@Cacheable`), TTL 1 h, typed JSON (no polymorphic types) | read from PostgreSQL |
+| Latest simulated price | write-through by Kafka consumer, newest-wins | portfolio uses in-memory price; else shows no price |
+
+**Not added on purpose:** no Kafka transactions / exactly-once streams (the outbox + idempotent consumers are
+simpler and sufficient), no separate microservices, no Redis for data that must survive (PostgreSQL stays the
+source of truth).
+
+**Monitoring.** Health components `kafka` (cluster reachable), `redis`, `outbox` (DOWN if an event waits > 1
+min). Metrics: `exchangepro.outbox.pending`, `exchangepro.outbox.oldest.age.seconds`,
+`exchangepro.outbox.published`, `exchangepro.outbox.publish.failures`, `exchangepro.events.consumed{consumer,
+outcome}`, `exchangepro.events.dead.lettered{topic}`, `exchangepro.ratelimit.rejected{policy}`,
+`exchangepro.ratelimit.errors`.
+
+## 9. Frontend structure
 
 ```
 src/
@@ -312,7 +371,7 @@ cache, which handles caching, refetching and loading/error states. Zustand is re
 **Design tokens:** the palette is defined once in `styles/index.css` (`@theme`). Components use semantic utilities
 (`bg-surface`, `text-fg-muted`, `text-up`, `text-down`, `border-line`) rather than hex codes.
 
-## 9. Testing strategy
+## 10. Testing strategy
 
 | Level | Tool | Example |
 |-------|------|---------|
@@ -320,11 +379,12 @@ cache, which handles caching, refetching and loading/error states. Zustand is re
 | Web slice | `@WebMvcTest` + MockMvc | `SystemStatusControllerTest` covers JSON shape, correlation header and CORS |
 | Integration | `@SpringBootTest` + embedded PostgreSQL 16 | `ExchangeProApplicationIT` boots the full app, runs Flyway, calls real HTTP endpoints |
 | Financial integration | `@SpringBootTest` over HTTP | `TradingIT` (settlement, P&L, idempotency, isolation), `TradingConcurrencyIT` (simultaneous double-spend, oversell, duplicate-key, multi-user conservation, restart) |
+| Messaging integration | Testcontainers Kafka + Redis | `EventsIT`: outbox atomicity, duplicate deliveries, consumer and relay restarts, dead letters, price cache, rate limits, health/metrics |
 | Frontend unit/component | Vitest, Testing Library | `SystemStatusPage.test.tsx` covers loading, data, DB down, backend unreachable and refresh |
 
 Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Failsafe).
 
-## 10. Decisions log
+## 11. Decisions log
 
 | # | Decision | Reason |
 |---|----------|--------|
@@ -353,3 +413,9 @@ Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Fails
 | D23 | Cost basis instead of stored average price | Exact P&L without rounding drift. |
 | D24 | System market maker for liquidity (user-approved) | Users start with cash only; without it no SELL orders could exist. |
 | D25 | Account-dependent rejections stored as REJECTED orders (201), input errors as 422 | Rejections are part of order history and idempotent; malformed input is not an order. |
+| D26 | Transactional outbox + polling relay instead of Kafka transactions | Atomic with the business transaction, simple to reason about; at-least-once is handled by idempotent consumers. |
+| D27 | Prices published directly to Kafka (compacted), not via the outbox | Not tied to a DB transaction; only the latest value matters. |
+| D28 | Relay sends one event at a time and stops at the first failure | Strict order; throughput is ample for this system. |
+| D29 | Rate limiting fails open | An outage of a protective cache should not stop trading; it is logged and counted. |
+| D30 | Testcontainers for Kafka/Redis, Zonky kept for PostgreSQL | Real brokers in tests; existing fast database setup unchanged. |
+| D31 | Redis caches with typed serializers, no default typing | Avoids polymorphic-deserialization vulnerabilities. |

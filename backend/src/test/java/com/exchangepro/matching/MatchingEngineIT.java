@@ -15,6 +15,7 @@ import org.springframework.test.context.ActiveProfiles;
 /** The engine as wired by Spring: one engine per active instrument from the real (migrated) database. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureEmbeddedDatabase(provider = DatabaseProvider.ZONKY)
+@org.springframework.context.annotation.Import(com.exchangepro.support.TestInfrastructure.class)
 @ActiveProfiles("test")
 class MatchingEngineIT {
 

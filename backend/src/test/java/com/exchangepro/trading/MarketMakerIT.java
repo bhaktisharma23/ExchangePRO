@@ -30,6 +30,7 @@ import org.springframework.test.context.ActiveProfiles;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureEmbeddedDatabase(provider = DatabaseProvider.ZONKY)
+@org.springframework.context.annotation.Import(com.exchangepro.support.TestInfrastructure.class)
 @ActiveProfiles("test")
 @SuppressWarnings({"unchecked", "rawtypes"})
 class MarketMakerIT extends TradingItSupport {

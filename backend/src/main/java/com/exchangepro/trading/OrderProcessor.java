@@ -74,11 +74,12 @@ class OrderProcessor {
     private final PositionService positions;
     private final TradeService trades;
     private final AuditService audit;
+    private final TradingEvents events;
     private final Clock clock;
 
     OrderProcessor(PlatformTransactionManager transactionManager, OrderRepository orders,
                    EngineStateRepository engineStates, AccountService accounts, PositionService positions,
-                   TradeService trades, AuditService audit, Clock clock) {
+                   TradeService trades, AuditService audit, TradingEvents events, Clock clock) {
         this.tx = new TransactionTemplate(transactionManager);
         this.orders = orders;
         this.engineStates = engineStates;
@@ -86,6 +87,7 @@ class OrderProcessor {
         this.positions = positions;
         this.trades = trades;
         this.audit = audit;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -114,11 +116,13 @@ class OrderProcessor {
             involved.add(cmd.accountId());
             preview.forEach(f -> involved.add(f.makerOwnerId()));
             Settlement s = new Settlement(engine.symbol(), accounts.lockForUpdate(involved));
+            Map<UUID, BigDecimal[]> balancesBefore = TradingEvents.snapshot(s.lockedAccounts);
 
             TradingOrder order = TradingOrder.create(cmd.orderId(), cmd.accountId(), cmd.symbol(), cmd.side(),
                     cmd.type(), cmd.quantity(), cmd.limitPrice(), cmd.idempotencyKey(), cmd.fingerprint());
             orders.saveAndFlush(order); // a concurrent duplicate key fails HERE, before the engine is touched
             s.cache(order);
+            events.placed(order);
 
             // ---- reserve
             Account owner = s.account(cmd.accountId());
@@ -144,6 +148,8 @@ class OrderProcessor {
             if (result.status() == OrderStatus.REJECTED) {
                 releaseEverything(order, owner, "order rejected");
                 order.reject(result.rejectReason());
+                events.fromEngine(result.events(), s::order);
+                events.balances(s.lockedAccounts, balancesBefore, "ORDER_REJECTED", order.getId());
                 finish(engine, order, cmd.actorUserId(), AuditAction.ORDER_REJECTED, result);
                 return new PlaceOutcome(OrderResponse.from(order), false);
             }
@@ -166,6 +172,8 @@ class OrderProcessor {
                 throw new IllegalStateException("Order " + order.getId() + " is " + order.getStatus()
                         + " in the database but " + result.status() + " in the engine");
             }
+            events.fromEngine(result.events(), s::order);
+            events.balances(s.lockedAccounts, balancesBefore, "ORDER", order.getId());
             finish(engine, order, cmd.actorUserId(), AuditAction.ORDER_PLACED, result);
             return new PlaceOutcome(OrderResponse.from(order), false);
         });
@@ -182,6 +190,7 @@ class OrderProcessor {
     private PlaceOutcome rejectBeforeEngine(TradingOrder order, PlaceCommand cmd, RejectReason reason,
                                             Map<String, ?> facts) {
         order.reject(reason);
+        events.rejected(order, reason);
         Map<String, Object> details = new LinkedHashMap<>(orderFacts(order));
         details.put("reason", reason);
         details.putAll(facts);
@@ -248,7 +257,9 @@ class OrderProcessor {
                         "Order is " + order.getStatus() + " and can no longer be cancelled")
                         .with("status", order.getStatus());
             }
-            Account owner = accounts.lockForUpdate(Set.of(cmd.accountId())).get(cmd.accountId());
+            Map<UUID, Account> locked = accounts.lockForUpdate(Set.of(cmd.accountId()));
+            Account owner = locked.get(cmd.accountId());
+            Map<UUID, BigDecimal[]> balancesBefore = TradingEvents.snapshot(locked);
             CancelResult result = engine.cancel(new CancelRequest(order.getId(), cmd.accountId(), order.getSymbol()));
             if (!result.cancelled() || result.cancelledQuantity() != order.openQuantity()) {
                 throw new IllegalStateException("Order " + order.getId() + " is open in the database but the engine "
@@ -257,6 +268,8 @@ class OrderProcessor {
             releaseEverything(order, owner, "order cancelled");
             long cancelledQty = order.openQuantity();
             order.cancelRemaining();
+            events.fromEngine(result.events(), id -> order);
+            events.balances(locked, balancesBefore, "ORDER_CANCELLED", order.getId());
             saveSequence(engine);
             Map<String, Object> details = new LinkedHashMap<>(orderFacts(order));
             details.put("cancelledQuantity", cancelledQty);

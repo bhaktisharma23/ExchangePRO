@@ -38,6 +38,43 @@ spring:
     locations: classpath:db/migration
     validate-on-migrate: true
 
+  # ---- Kafka (Phase 6): events from the transactional outbox, simulated prices
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    client-id: exchange-pro-backend
+    producer:
+      acks: all                          # a send counts only when every in-sync replica has it
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true         # broker drops duplicates caused by producer retries
+        max.block.ms: 5000               # do not block a sender for long if Kafka is down
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 15000
+        linger.ms: 5
+    consumer:
+      auto-offset-reset: earliest        # a new consumer group starts from the oldest retained event
+      enable-auto-commit: false          # offsets are committed by the listener container after processing
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      isolation-level: read_committed
+    listener:
+      ack-mode: record                   # commit after EACH successfully processed record
+      missing-topics-fatal: false
+    admin:
+      fail-fast: false                   # start even if Kafka is down; the outbox keeps events until it is back
+
+  # ---- Redis (Phase 6): latest prices, rate limits, instrument cache
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
+      connect-timeout: 2s
+  cache:
+    type: redis
+
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -56,7 +93,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics       # metrics require the ADMIN role (SecurityConfig)
   endpoint:
     health:
       show-details: ${HEALTH_SHOW_DETAILS:never}
@@ -84,6 +121,7 @@ logging:
   level:
     root: INFO
     com.exchangepro: ${LOG_LEVEL_APP:INFO}
+    org.apache.kafka: WARN               # the Kafka client logs its full configuration on every connect
 
 exchangepro:
   cors:
@@ -125,6 +163,27 @@ exchangepro:
     requote-threshold-bps: 10                   # replace a quote only when it is > 0.10 % away from its target
     refresh-interval: ${MARKET_MAKER_REFRESH_INTERVAL:PT15S}
     initial-delay: PT5S
+  outbox:
+    enabled: ${OUTBOX_RELAY_ENABLED:true}
+    poll-interval: PT0.2S
+    batch-size: 100
+    send-timeout: PT10S
+    max-backoff: PT1M
+    retention: P7D
+    health-max-delay: PT1M                 # health DOWN if an event has waited longer than this
+  kafka:
+    partitions: ${KAFKA_TOPIC_PARTITIONS:3}
+    replication-factor: ${KAFKA_REPLICATION_FACTOR:1}
+    retry-attempts: 3                      # then the message goes to <topic>.DLT
+    retry-initial-interval: PT0.5S
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    orders:                                # per user: burst of 20, then 5 orders per second
+      capacity: 20
+      refill-per-second: 5
+    auth:                                  # per IP: burst of 10 logins/registrations, then 1 every 6 s
+      capacity: 10
+      refill-per-second: 0.1667
   account:
     initial-balance: 100000.00                       # INR 1,00,000 virtual funds for every new account
   admin:

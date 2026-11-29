@@ -20,13 +20,30 @@ matched by a custom Java matching engine, and track their portfolio and profit/l
 | 3 | Instruments & market-data simulation | ✅ Complete |
 | 4 | Custom Java matching engine | ✅ Complete |
 | 5 | Trading APIs & double-entry ledger | ✅ Complete |
-| 6 | Kafka, Redis, transactional outbox | ⏳ Next |
-| 7 | React trading interface | — |
+| 6 | Kafka, Redis, transactional outbox | ✅ Complete |
+| 7 | React trading interface | ⏳ Next |
 | 8 | Real-time multi-user trading | — |
 | 9 | Administration, security, production engineering | — |
 | 10 | Final integration, testing, documentation | — |
 
 ## What works today
+
+**Phase 6 — Kafka, Redis, transactional outbox**
+
+- Every order, trade and balance change writes versioned events (`OrderPlaced`, `OrderAccepted`,
+  `OrderRejected`, `OrderPartiallyFilled`, `OrderFilled`, `OrderCancelled`, `TradeExecuted`, `BalanceUpdated`)
+  to an **outbox table in the same database transaction**; a relay publishes them to Kafka in order
+  (at-least-once, retried with exponential back-off). Simulated prices go to a log-compacted
+  `MarketPriceUpdated` topic.
+- **Idempotent consumers:** user notifications (de-duplicated by event id in the same transaction) and the
+  Redis latest-price cache (keeps only the newest price). Failing messages are retried, then moved to a
+  `<topic>.DLT` dead-letter topic; poison messages (bad JSON, unknown version) go there immediately.
+- **Redis:** shared token-bucket rate limits (orders per user, login/registration per IP, `429` + `Retry-After`),
+  cached instrument master data, latest prices. If Redis is down, requests still work (fail open).
+- **Monitoring:** `/actuator/health` shows `kafka`, `redis` and `outbox` (backlog); custom metrics at
+  `/actuator/metrics` (ADMIN only).
+- `docker compose up -d` runs PostgreSQL, Kafka (KRaft) and Redis; integration tests use the same images via
+  Testcontainers.
 
 **Phase 5 — trading APIs, double-entry ledger, portfolio** (backend APIs; the trading screens are Phase 7)
 
@@ -100,9 +117,10 @@ matched by a custom Java matching engine, and track their portfolio and profit/l
 | Backend | Java 21, Spring Boot 3.5, Maven, Spring Web MVC, Bean Validation, Spring Data JPA/Hibernate, Actuator, Springdoc OpenAPI |
 | Database | PostgreSQL 16, Flyway |
 | Frontend | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, React Router 7, TanStack Query 5, Lucide icons |
-| Testing | JUnit 5, Mockito, AssertJ, MockMvc, Zonky embedded PostgreSQL, Vitest, Testing Library |
+| Messaging & cache | Apache Kafka 3.9 (KRaft), Spring Kafka, Redis 7.4 (Lettuce), Spring Cache |
+| Testing | JUnit 5, Mockito, AssertJ, MockMvc, Zonky embedded PostgreSQL, Testcontainers (Kafka, Redis), Awaitility, Vitest, Testing Library |
 | Infrastructure | Docker Compose |
-| _Planned_ | Spring Security + JWT (P2), WebSocket (P3/P8), Kafka + Redis (P6), Zustand + charts (P7), Testcontainers, Prometheus + Grafana, GitHub Actions, k6 (P9) |
+| _Planned_ | Prometheus + Grafana, GitHub Actions, k6 (P9) |
 
 ## Repository layout
 
@@ -123,7 +141,7 @@ ExchangePRO/
 ├── frontend/                 React + Vite application
 │   └── src/  components pages layouts hooks services stores types utils charts styles test
 ├── docs/ARCHITECTURE.md      architecture and design decisions
-├── docker-compose.yml        local PostgreSQL
+├── docker-compose.yml        local PostgreSQL, Kafka, Redis
 └── .env.example              environment variable template
 ```
 
@@ -135,7 +153,7 @@ All free:
 |------|---------|-------|
 | JDK | 21 | `java -version` |
 | Node.js | 24.x (≥ 22.13) | `node -v` |
-| Docker Desktop | any recent | Free for personal/education use. Needed to run PostgreSQL locally (and Kafka/Redis from Phase 6). |
+| Docker Desktop | any recent | Free for personal/education use. Runs PostgreSQL, Kafka and Redis, and the integration tests. Needs WSL 2 on Windows. |
 
 Maven does **not** need to be installed: use the bundled wrapper (`./mvnw` / `mvnw.cmd`).
 
@@ -145,9 +163,9 @@ Maven does **not** need to be installed: use the bundled wrapper (`./mvnw` / `mv
 # 1. Configure environment (then edit the passwords in .env)
 cp .env.example .env
 
-# 2. Start PostgreSQL
+# 2. Start PostgreSQL, Kafka and Redis
 docker compose up -d
-docker compose ps            # wait until "healthy"
+docker compose ps            # wait until all three are "healthy"
 
 # 3. Start the backend  (http://localhost:8080)
 cd backend
@@ -160,6 +178,8 @@ npm run dev
 ```
 
 Open <http://localhost:5173> — the **System status** page shows backend, database and market-data state.
+The first start on an empty database generates a year of simulated price history, which can take several
+minutes on a slow machine; later starts reuse it.
 The Vite dev server proxies `/api` and `/actuator` to the backend, so no CORS setup is needed in development.
 
 ### Useful URLs
@@ -209,6 +229,19 @@ curl -X POST http://localhost:8080/api/v1/orders   -H "Authorization: Bearer $TO
 Rejections that depend on the account (`INSUFFICIENT_FUNDS`, `INSUFFICIENT_SHARES`, `NO_LIQUIDITY`) return
 `201` with `status: REJECTED` and a `rejectReason`; invalid input returns `422 INVALID_ORDER` with a `reason`.
 
+### Phase 6 endpoints
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/v1/notifications?unreadOnly=&page=&size=` | USER | Own notifications (from Kafka order events) |
+| GET | `/api/v1/notifications/unread-count` | USER | Unread count |
+| POST | `/api/v1/notifications/{id}/read` | USER | Mark as read |
+| GET | `/actuator/health` | public | Includes `kafka`, `redis`, `outbox` |
+| GET | `/actuator/metrics/{name}` | ADMIN | e.g. `exchangepro.outbox.pending`, `exchangepro.events.dead.lettered` |
+
+Rate-limited requests return `429` with `Retry-After`; every limited endpoint sends `RateLimit-Limit` and
+`RateLimit-Remaining` headers.
+
 ### Phase 3 endpoints
 
 | Method | Path | Auth | Description |
@@ -254,6 +287,13 @@ repository-root `.env` file. Docker Compose reads `.env` automatically.
 | `MATCHING_PARTITIONS` | `4` | Backend | Matching-engine worker threads (each instrument always uses the same one) |
 | `MARKET_MAKER_ENABLED` | `true` | Backend | Run the SIMULATED liquidity provider |
 | `MARKET_MAKER_REFRESH_INTERVAL` | `PT15S` | Backend | How often it checks and refreshes its quotes |
+| `KAFKA_PORT` | `9092` | Compose | Host port of Kafka |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Backend | Kafka brokers |
+| `KAFKA_TOPIC_PARTITIONS` | `3` | Backend | Partitions per topic (created at startup) |
+| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Backend / Compose | Redis address |
+| `REDIS_PASSWORD` | _(required for Compose)_ | Compose + Backend | Redis password |
+| `RATE_LIMIT_ENABLED` | `true` | Backend | Turn rate limiting off (e.g. load tests) |
+| `OUTBOX_RELAY_ENABLED` | `true` | Backend | Publish outbox events to Kafka |
 | `MARKET_DATA_MODE` | `SIMULATION` | Backend | `SIMULATION` only; `REAL` is refused at startup until a licensed provider exists |
 | `VITE_DEV_BACKEND_URL` | `http://localhost:8080` | Frontend (dev) | Target of the Vite dev proxy |
 | `VITE_API_BASE_URL` | _(empty = same origin)_ | Frontend | Absolute API base URL for production builds |
@@ -268,9 +308,9 @@ cd backend
 ./mvnw verify     # also runs integration tests (*IT) against a real PostgreSQL 16
 ```
 
-Integration tests use **Zonky embedded PostgreSQL**: real PostgreSQL 16 binaries downloaded through Maven and
-started in-process, so they run **without Docker**. Testcontainers will be added when Docker-based services
-(Kafka, Redis) arrive in Phase 6.
+Integration tests use **Zonky embedded PostgreSQL** (real PostgreSQL 16 binaries, in-process) and
+**Testcontainers** for real Kafka and Redis, so **Docker Desktop must be running** for `./mvnw verify`.
+The containers are started once and shared by all integration-test classes.
 
 ### Matching-engine benchmark (optional, ~30 s)
 
@@ -326,13 +366,18 @@ The development budget is ₹0, and market data is licensed. Therefore:
   There is no REST endpoint for the order book yet (Phase 7/8).
 - Market data over WebSocket is public and read-only for now; authenticated per-user channels come in Phase 8.
 
-- No login rate limiting / brute-force lockout yet (Redis-based rate limiting is Phase 6).
+- Login rate limiting is per IP only (no per-account lockout); behind a reverse proxy every user shares the
+  proxy's IP until trusted proxy headers are configured (Phase 9).
+- Event delivery is at-least-once, not exactly-once: consumers are idempotent instead. Only one outbox relay
+  should run per database to keep strict publication order (a second one is safe but may reorder events).
+- `BalanceUpdated` and `TradeExecuted` events have no consumer yet (real-time portfolio and leaderboard use them
+  in Phase 8). `processed_events` rows are not purged yet.
+- Kafka runs as a single broker with replication factor 1 (development setup); Redis has no persistence
+  (it only holds caches and counters).
 - Expired/revoked refresh-token rows are not purged automatically yet (scheduled cleanup planned for Phase 9).
 - Disabling a user blocks login and refresh immediately, but an already-issued access token stays valid for up to
   15 minutes (inherent to stateless JWTs).
 - There is no password-change or password-reset flow (no e-mail service on a ₹0 budget).
-- `docker compose` could not be executed on the development machine used for Phase 1 (Docker not installed).
-  The Compose file is standard, but you should run `docker compose up -d` yourself once to confirm it.
 - No GitHub Actions CI yet (Phase 9).
 
 ## License

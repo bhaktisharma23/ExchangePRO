@@ -23,6 +23,20 @@ exchangepro:
       secret: test-only-jwt-secret-0123456789abcdef0123456789
   trading:
     response-timeout: PT60S   # slow CI/dev machines: cold JIT + many concurrent orders on one account
+  outbox:
+    enabled: true
+    poll-interval: PT0.1S
+  kafka:
+    partitions: 2
+    retry-attempts: 2
+    retry-initial-interval: PT0.1S
+  rate-limit:                 # tests register many users from 127.0.0.1; RateLimitIT checks the limits
+    orders:
+      capacity: 100000
+      refill-per-second: 100000
+    auth:
+      capacity: 100000
+      refill-per-second: 100000
   market-maker:
     enabled: false            # tests create the market maker explicitly where needed
   admin:

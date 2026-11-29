@@ -1,0 +1,42 @@
+package com.exchangepro.support;
+
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.kafka.KafkaContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * Real Kafka and Redis for integration tests, in Docker (Testcontainers). Same images as docker-compose.yml.
+ *
+ * <p>The containers are static: started once per test run and shared by every test class (and Spring context)
+ * that imports this configuration. {@code @ServiceConnection} points Spring's Kafka and Redis settings at them.
+ * PostgreSQL stays on the embedded Zonky database (faster, and already proven).
+ */
+@TestConfiguration(proxyBeanMethods = false)
+public class TestInfrastructure {
+
+    static final KafkaContainer KAFKA = new KafkaContainer(DockerImageName.parse("apache/kafka:3.9.1"));
+
+    @SuppressWarnings("resource")
+    static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
+            .withExposedPorts(6379);
+
+    static {
+        KAFKA.start();
+        REDIS.start();
+    }
+
+    @Bean
+    @ServiceConnection
+    KafkaContainer kafkaContainer() {
+        return KAFKA;
+    }
+
+    @Bean
+    @ServiceConnection(name = "redis")
+    GenericContainer<?> redisContainer() {
+        return REDIS;
+    }
+}

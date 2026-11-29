@@ -3,6 +3,8 @@ package com.exchangepro.instrument;
 import com.exchangepro.common.error.ResourceNotFoundException;
 import java.util.List;
 import java.util.Locale;
+import com.exchangepro.infrastructure.redis.CacheConfig;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -31,6 +33,7 @@ public class InstrumentService {
                 .map(InstrumentResponse::from);
     }
 
+    @Cacheable(cacheNames = CacheConfig.INSTRUMENT, key = "T(com.exchangepro.instrument.InstrumentService).normalizeSymbol(#symbol)")
     @Transactional(readOnly = true)
     public InstrumentResponse getBySymbol(String symbol) {
         return InstrumentResponse.from(load(symbol));
@@ -42,6 +45,7 @@ public class InstrumentService {
         return InstrumentDefinition.from(load(symbol));
     }
 
+    @Cacheable(CacheConfig.SECTORS)
     @Transactional(readOnly = true)
     public List<String> sectors() {
         return repository.findActiveSectors();
@@ -53,6 +57,7 @@ public class InstrumentService {
         return repository.findByActiveTrueOrderBySymbol().stream().map(InstrumentDefinition::from).toList();
     }
 
+    @Cacheable(CacheConfig.ACTIVE_INSTRUMENTS)
     @Transactional(readOnly = true)
     public List<InstrumentResponse> activeInstruments() {
         return repository.findByActiveTrueOrderBySymbol().stream().map(InstrumentResponse::from).toList();

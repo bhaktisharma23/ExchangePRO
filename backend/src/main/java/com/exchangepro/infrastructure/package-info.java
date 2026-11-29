@@ -1,4 +1,5 @@
 /**
- * Technical adapters: Kafka, Redis, transactional outbox. (Phase 6)
+ * Technical infrastructure: transactional outbox and Kafka (messaging), Redis (caching, latest prices,
+ * rate limiting). (Phase 6)
  */
 package com.exchangepro.infrastructure;
