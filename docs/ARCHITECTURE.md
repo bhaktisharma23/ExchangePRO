@@ -1,37 +1,70 @@
 # EXCHANGE PRO — Architecture
 
-This document explains **how the system is structured and why**. It grows with every phase.
+This document explains **how the system is structured and why**. Sections 3-9 were written as each phase was
+built (the phase is named in the heading); section 1 shows the final system. For a narrative tour see
+[WALKTHROUGH.md](WALKTHROUGH.md); the schema is in [DATABASE.md](DATABASE.md) and the API in [API.md](API.md).
 
 ## 1. High-level view
 
-```
-                 ┌─────────────────────────────┐
-  Browser ──────►│  React SPA (Vite dev server │   dev: /api, /actuator proxied to :8080
-                 │  or static files in prod)   │
-                 └──────────────┬──────────────┘
-                                │ HTTP/JSON  (WebSocket from Phase 3/8)
-                 ┌──────────────▼──────────────┐
-                 │   Spring Boot backend       │
-                 │   (modular monolith)        │
-                 │                             │
-                 │  auth · user · account      │
-                 │  instrument · marketdata    │
-                 │  trading · matching ·       │
-                 │  orderbook · ledger · trade │
-                 │  portfolio · notification   │
-                 │  leaderboard · admin        │
-                 │  ─────────────────────────  │
-                 │  common · config · system   │
-                 │  infrastructure             │
-                 └───┬───────────┬─────────┬───┘
-                     │ JDBC      │ (P6)    │ (P6)
-              ┌──────▼─────┐ ┌───▼───┐ ┌───▼───┐
-              │ PostgreSQL │ │ Redis │ │ Kafka │
-              │ + Flyway   │ └───────┘ └───────┘
-              └────────────┘
+```mermaid
+flowchart TB
+    subgraph Client
+        SPA["React SPA (TypeScript, Vite)<br/>TanStack Query - Zustand - STOMP client"]
+    end
+    subgraph Edge["frontend container"]
+        NG["nginx<br/>static files - /api, /ws, /actuator proxy<br/>security headers"]
+    end
+    subgraph Backend["backend container: Spring Boot modular monolith"]
+        direction TB
+        API["REST controllers<br/>auth - account - portfolio - orders - market - admin"]
+        WS["STOMP WebSocket broker<br/>JWT on CONNECT - user queues"]
+        TS["TradingService<br/>validation - idempotency - halts"]
+        ME["Matching engine<br/>1 writer thread per partition (4)<br/>price-time priority"]
+        OP["OrderProcessor<br/>one DB transaction per order:<br/>reserve - match - settle - ledger - outbox - audit"]
+        SIM["Price simulator<br/>SIMULATED DATA, 43 instruments"]
+        MM["Market maker<br/>SIMULATED LIQUIDITY"]
+        OR["Outbox relay"]
+        CONS["Kafka consumers<br/>notifications - real-time relay - prices to Redis"]
+        LB["Leaderboard / maintenance jobs"]
+    end
+    PG[("PostgreSQL 16<br/>source of truth<br/>Flyway V1-V7, ledger triggers")]
+    KF[["Kafka (KRaft)<br/>orders - trades - balances - market-prices + DLT"]]
+    RD[("Redis<br/>rate limits - instrument cache<br/>latest prices - disabled users")]
+    PROM["Prometheus"] --> GRAF["Grafana"]
+
+    SPA -- "HTTPS JSON" --> NG
+    SPA -- "WebSocket" --> NG
+    NG --> API
+    NG --> WS
+    API --> TS --> ME --> OP --> PG
+    MM --> TS
+    SIM --> WS
+    SIM --> KF
+    OR -- "reads committed events" --> PG
+    OR --> KF
+    KF --> CONS
+    CONS --> WS
+    CONS --> PG
+    CONS --> RD
+    API --> RD
+    LB --> PG
+    PROM -- "/actuator/prometheus (Basic auth)" --> API
 ```
 
-Phase 1 implements the browser, backend and PostgreSQL parts. Redis and Kafka appear in Phase 6.
+**Reading the diagram**
+
+- **One deployable backend** with module packages (`auth`, `user`, `account`, `instrument`, `marketdata`,
+  `matching`, `orderbook`, `trading`, `trade`, `portfolio`, `ledger`, `audit`, `events`, `infrastructure`,
+  `notification`, `realtime`, `leaderboard`, `marketmaker`, `watchlist`, `admin`, `system`, `common`, `config`).
+- **Synchronous path (money):** HTTP -> `TradingService` -> the instrument's engine thread -> `OrderProcessor`,
+  which does everything in one PostgreSQL transaction. Nothing financial depends on Kafka or Redis.
+- **Asynchronous path (telling people):** committed outbox rows -> Kafka -> idempotent consumers -> WebSocket
+  pushes, notifications and the Redis price cache. If Kafka is down, trading continues and events wait in the
+  outbox.
+- **Redis is optional for correctness:** rate limiting fails open, caches fall back to PostgreSQL.
+- **Deployment:** `docker-compose.yml` runs postgres, redis and kafka by default, plus the backend and nginx
+  frontend with `--profile app`, and Prometheus and Grafana with `--profile monitoring`
+  ([OPERATIONS.md](OPERATIONS.md)).
 
 ## 2. Why a modular monolith?
 

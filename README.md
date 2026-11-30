@@ -1,417 +1,323 @@
 # EXCHANGE PRO
 
-**A distributed stock-exchange and multi-user trading _simulation_ platform.**
+**A multi-user stock-exchange and trading _simulation_ platform**, with a custom Java matching engine, a
+double-entry ledger, Kafka events and real-time WebSockets.
 
-Users register, receive ₹1,00,000 of **virtual** money, explore Indian equities, place market/limit orders that are
-matched by a custom Java matching engine, and track their portfolio and profit/loss in real time.
+Users register, receive ₹1,00,000 of **virtual** money, explore 43 NSE-listed equities, place market and limit
+orders that are matched against other users and a simulated market maker, and follow their orders, balance,
+portfolio and rank in real time. Administrators monitor and control the platform from an admin dashboard.
 
-> ⚠️ **Simulation only.** EXCHANGE PRO never executes real trades and never handles real money.
-> Prices are **synthetic** (labelled `SIMULATED DATA`) unless a licensed, free, redistributable provider is
-> configured — none is today. The platform does **not** connect to NSE/BSE.
+> ⚠️ **Simulation only.** EXCHANGE PRO never executes real trades and never handles real money. Every price is
+> **synthetic** and labelled `SIMULATED DATA`; liquidity from the system market maker is labelled
+> `SIMULATED LIQUIDITY`. The platform does **not** connect to NSE or BSE.
 
 ---
+
+## Contents
+
+1. [Project status](#project-status)
+2. [Features](#features)
+3. [Architecture](#architecture)
+4. [Tech stack](#tech-stack)
+5. [Repository layout](#repository-layout)
+6. [Quick start with Docker](#quick-start-with-docker)
+7. [Development setup](#development-setup)
+8. [Environment variables](#environment-variables)
+9. [Testing](#testing)
+10. [Market data policy](#market-data-policy)
+11. [Known limitations](#known-limitations)
+12. [Future improvements](#future-improvements)
+13. [Documentation](#documentation)
 
 ## Project status
 
 | Phase | Scope | Status |
 |------:|-------|--------|
-| 1 | Project foundation & architecture | ✅ Complete |
+| 1 | Project foundation and architecture | ✅ Complete |
 | 2 | Authentication, users, virtual accounts | ✅ Complete |
-| 3 | Instruments & market-data simulation | ✅ Complete |
+| 3 | Instruments and market-data simulation | ✅ Complete |
 | 4 | Custom Java matching engine | ✅ Complete |
-| 5 | Trading APIs & double-entry ledger | ✅ Complete |
+| 5 | Trading APIs, double-entry ledger, portfolio | ✅ Complete |
 | 6 | Kafka, Redis, transactional outbox | ✅ Complete |
 | 7 | React trading interface | ✅ Complete |
-| 8 | Real-time multi-user trading | ✅ Complete |
-| 9 | Administration, security, production engineering | ✅ Complete |
-| 10 | Final integration, testing, documentation | ⏳ Next |
+| 8 | Real-time multi-user trading, leaderboard | ✅ Complete |
+| 9 | Administration, monitoring, security hardening, Docker, CI | ✅ Complete |
+| 10 | Final integration, testing, documentation | ✅ Complete |
 
-## What works today
+This is a learning project, not a production system: see [Known limitations](#known-limitations) and the
+[security review](docs/SECURITY_REVIEW.md) for what a real deployment would still need.
 
-**Phase 9 — administration, security, production engineering** (details: [operations guide](docs/OPERATIONS.md),
-[security review](docs/SECURITY_REVIEW.md))
+## Features
 
-- **Admin dashboard** (`/admin`, ADMIN only): system overview (component health, engine, outbox, WebSocket
-  sessions, activity today, JVM), ledger reconciliation, users (search, disable/enable: immediate sign-out
-  everywhere), instruments (halt/resume trading), all orders and trades with filters, audit log.
-- **Observability:** Prometheus endpoint (HTTP Basic), Prometheus + Grafana in Docker Compose with a provisioned
-  dashboard, custom metrics (order latency histogram, outbox, consumers, dead letters, WebSocket, rate limits),
-  JSON (ECS) logs with correlation ids.
-- **Hardening:** security headers (CSP, frame denial, no-referrer, permissions policy), refresh endpoint
-  rate-limited, disabled users blocked immediately, trusted-proxy handling for client IPs, API docs switchable off,
-  hourly clean-up of expired sessions and old de-duplication records, index review (V7).
-- **Deployment:** Dockerfiles for backend (layered jar, non-root, JRE) and frontend (nginx, security headers, API and
-  WebSocket proxy); `docker compose --profile app --profile monitoring up -d --build` runs everything (verified).
-- **CI:** GitHub Actions (backend verify, frontend audit/lint/typecheck/test/build, compose validation, image builds).
-- **Backups:** `scripts/backup-db.sh` / `restore-db.sh` (verified round trip).
-- **Load test:** k6 script; 13,143 requests in 2 min, 0 errors, order placement p95 198 ms on the dev laptop.
-- **Not production-ready** (see the security review §10): no TLS, single Kafka broker, `.env` secrets, no MFA,
-  single-instance WebSocket broker.
+**Accounts and security**
 
-**Phase 8 — real-time, multi-user**
+- Registration and login; BCrypt passwords; 15-minute JWT access tokens plus rotating refresh tokens in an
+  HttpOnly cookie (stored only as SHA-256 hashes, with reuse detection).
+- Roles `USER` and `ADMIN`; deny-by-default authorization; users can only ever see their own data.
+- Every new user gets a virtual account with ₹1,00,000.00 that is recorded in the ledger.
+- Rate limits (orders per user; login, registration and refresh per IP), security headers, and immediate
+  sign-out everywhere when an admin disables a user.
 
-- **Authenticated WebSocket:** the browser sends its access token in the STOMP CONNECT frame; connections
-  without a valid token are refused, at most 5 per user, closed when the token expires (the client refreshes
-  the token and reconnects automatically, with exponential back-off), heartbeats detect dead connections.
-- **Private real-time channels** (only the owner's connections receive them): order status changes, own fills,
-  cash balance. Fed by a per-instance Kafka consumer of the Phase 6 events, so pushes work whichever backend
-  instance a user is connected to.
-- **Public real-time channels:** order book per instrument (coalesced, max 4 per second), anonymous trade tape,
-  quotes. Clients can never send messages, and cannot subscribe to anyone else's queues.
-- The UI updates the order book, recent trades, open orders, portfolio and balance from pushes (polling drops to
-  a 30 s safety net while connected) and toasts when a resting order executes.
-- **Leaderboard** (`/leaderboard`): rank by % return on virtual capital; other users see only display name, rank,
-  return and trade count, never money, holdings or orders. **Performance statistics** on the Portfolio page.
+**Market data (SIMULATED)**
 
-**Phase 7 — React trading interface** (every screen reads real backend data; prices are SIMULATED)
+- 43 NSE-listed large-cap equities with search, sectors and details.
+- A deterministic price simulator (seeded, mean-reverting) producing quotes, bid/ask, day range and volume, one
+  year of daily and 24 hours of 1-minute history, and candles for 1m/5m/15m/1h/1d.
 
-| Screen | Route | What it does |
-|--------|-------|--------------|
-| Trading terminal | `/trade/:symbol` | Price and change, candlestick chart with timeframes, order book (click a level to use its price), recent trades, buy/sell ticket, open orders with cancel, funds, holdings, watchlist |
-| Market overview | `/markets` | Breadth, movers, all quotes (live), watch stars |
-| Instrument explorer | `/instruments` | Search by symbol/company, sector filter, paging |
-| Watchlist | `/watchlist` | Saved on the server per user, live quotes |
-| Portfolio | `/portfolio` | Equity, cash, invested, unrealized and realized P&L, holdings |
-| Orders | `/orders` | Open (cancellable, with confirmation) and completed orders |
-| Trade history | `/trades` | Every execution, MAKER/TAKER |
-| Account | `/account` | Balances and the account statement (ledger lines) |
-| Settings | `/settings` | Display name, order confirmation, default order type, sign out |
+**Trading**
 
-- The order ticket validates exactly (lot size, tick size, cash, shares), shows the exact order value using integer
-  decimal arithmetic (no floating point), asks for confirmation, and sends a fresh `Idempotency-Key` per order:
-  retries after a lost connection reuse it, so an order is never placed twice.
-- Toasts for order results, confirmation dialogs, loading skeletons, empty and error states with retry, a
-  notifications bell (Phase 6 notifications), and a responsive layout (collapsible menu on small screens).
-- Leaderboard (Phase 8) and admin dashboard (Phase 9) are not in the menu yet.
+- MARKET and LIMIT orders, BUY and SELL; partial and full fills; cancellation; order and trade history.
+- A custom **matching engine** with price-time priority (one writer thread per instrument partition; about
+  190,000 orders/s in memory).
+- An **idempotency key** on every order: a retried request never places a second order.
+- Cash (BUY) or shares (SELL) reserved up front; no short selling, overselling or negative balances.
+- A **double-entry ledger**: every movement of money is a balanced, append-only set of entries, enforced by
+  database triggers.
+- Portfolio with exact cost basis, average price, and realized and unrealized P&L.
+- A simulated market maker quoting around every price, so users can trade immediately.
 
-**Phase 6 — Kafka, Redis, transactional outbox**
+**Events and real time**
 
-- Every order, trade and balance change writes versioned events (`OrderPlaced`, `OrderAccepted`,
-  `OrderRejected`, `OrderPartiallyFilled`, `OrderFilled`, `OrderCancelled`, `TradeExecuted`, `BalanceUpdated`)
-  to an **outbox table in the same database transaction**; a relay publishes them to Kafka in order
-  (at-least-once, retried with exponential back-off). Simulated prices go to a log-compacted
-  `MarketPriceUpdated` topic.
-- **Idempotent consumers:** user notifications (de-duplicated by event id in the same transaction) and the
-  Redis latest-price cache (keeps only the newest price). Failing messages are retried, then moved to a
-  `<topic>.DLT` dead-letter topic; poison messages (bad JSON, unknown version) go there immediately.
-- **Redis:** shared token-bucket rate limits (orders per user, login/registration per IP, `429` + `Retry-After`),
-  cached instrument master data, latest prices. If Redis is down, requests still work (fail open).
-- **Monitoring:** `/actuator/health` shows `kafka`, `redis` and `outbox` (backlog); custom metrics at
-  `/actuator/metrics` (ADMIN only).
-- `docker compose up -d` runs PostgreSQL, Kafka (KRaft) and Redis; integration tests use the same images via
-  Testcontainers.
+- A **transactional outbox** writes events (orders, trades, balances) to Kafka in the same transaction as the change.
+- Idempotent consumers feed notifications, the Redis price cache and real-time pushes, with retries and
+  dead-letter topics.
+- An authenticated STOMP WebSocket:
+  - public channels: quotes, order book, trade tape;
+  - private channels: own order updates, fills, balance.
+- A leaderboard ranked by % return, showing public fields only.
 
-**Phase 5 — trading APIs, double-entry ledger, portfolio** (backend APIs; the trading screens are Phase 7)
+**User interface** (React)
 
-- Place MARKET/LIMIT orders, cancel, order status, order history and trade history over REST, for the
-  signed-in user only. Every placement needs an `Idempotency-Key`: a retry never places a second order.
-- One database transaction per order, run on the instrument's engine thread: lock accounts (in id order, so no
-  deadlocks) → reserve cash (BUY) or shares (SELL) → match → settle every trade → release leftovers → commit.
-  If anything fails, everything rolls back and the in-memory book is rebuilt from the database.
-- **Double-entry ledger** (`CASH_AVAILABLE`, `CASH_RESERVED`, `SYSTEM_FUNDING`): every movement is a balanced,
-  append-only set of entries; a database trigger refuses any transaction that does not sum to zero.
-- Positions with exact cost basis, average purchase price, realized and unrealized P&L (at the latest
-  **SIMULATED** price). No short selling, no overselling, no negative balances (checked in Java and by database
-  constraints).
-- Open orders survive restarts (books rebuilt from the database with their original time priority).
-- Append-only audit log; admin reconciliation report proving balances = ledger = open orders.
-- **SIMULATED LIQUIDITY**: a system market-maker account quotes 2 bids and 2 asks around every simulated price,
-  through the same rules, reservations and ledger as users, so users can trade immediately.
+- Trading terminal: chart, order book, trades, order ticket, open orders, funds, holdings.
+- Pages: markets, instruments, watchlist, portfolio and performance, orders, trades, account statement,
+  leaderboard, settings, notifications, system status.
+- Exact decimal arithmetic in the browser (BigInt): there is no floating-point money anywhere.
 
-**Phase 4 — custom matching engine** (backend only; order APIs and the ledger connect to it in Phase 5)
+**Administration and operations**
 
-- Limit order book per instrument: bids by highest price, asks by lowest, FIFO within a price; O(1) cancel.
-- Price-time priority matching for MARKET and LIMIT, BUY and SELL; partial and full fills; trades at the resting
-  order's price; market-order remainders cancelled; owner-checked cancellation; explicit reject reasons.
-- Single-writer concurrency: each instrument is owned by one partition thread; instruments run in parallel;
-  bounded queues give back-pressure.
-- Verified by rule tests, differential fuzzing against a reference engine (150 000 random operations), and
-  multi-threaded tests. Benchmark: ~190 000 orders/s on one instrument (p50 ≈ 2.6 µs), ~370 000 orders/s across
-  8 instruments on this development laptop.
+- Admin dashboard: system health, ledger reconciliation, users (disable/enable), trading halts, all orders and
+  trades, audit log.
+- Monitoring: Prometheus metrics and a provisioned Grafana dashboard; JSON logs with correlation ids.
+- Delivery and tooling: Docker images, a Docker Compose deployment, GitHub Actions CI, a k6 load test, and
+  database backup/restore scripts.
 
+## Architecture
 
-**Phase 3 — instruments and simulated market data**
+```mermaid
+flowchart LR
+    B[Browser<br/>React SPA] -- HTTPS JSON + WebSocket --> N[nginx]
+    N --> S[Spring Boot backend<br/>modular monolith]
+    S --> P[(PostgreSQL<br/>source of truth)]
+    S <--> K[[Kafka<br/>events]]
+    S <--> R[(Redis<br/>cache, rate limits)]
+    S -- metrics --> PR[Prometheus] --> G[Grafana]
+```
 
-- 43 NSE-listed large-cap equities (symbol, name, sector, ₹0.05 tick, lot size 1) with search and details.
-- Deterministic price simulator (mean-reverting geometric Brownian motion, seeded per instrument) producing
-  last price, bid/ask, sizes, day open/high/low, previous close, change and volume — every price labelled
-  **SIMULATED DATA** with its timestamp.
-- One year of daily and 24 hours of 1-minute history generated on first start; candles for 1m, 5m, 15m, 1h and 1d
-  (IST-aligned), with the still-forming candle merged in live.
-- Live quotes over WebSocket/STOMP (`/topic/market/quotes`, one batch per second).
-- Frontend: Markets page (breadth, top gainers/losers/most active, live quote table) and instrument page with a
-  candlestick + volume chart (TradingView Lightweight Charts), timeframe selector and quote details.
+The backend is a **modular monolith**: one deployable application with clear module packages. Placing an order
+is **one PostgreSQL transaction**, run on the instrument's single engine thread:
 
+1. Lock the involved accounts in id order (so deadlocks are impossible).
+2. Reserve cash or shares.
+3. Match.
+4. Settle the trades in the ledger and positions.
+5. Write the outbox events and the audit record.
+6. Commit.
 
-**Phase 2 — authentication and virtual accounts**
+Kafka, Redis and the WebSocket push run **after** the commit and can never corrupt money.
 
-- Registration, login, logout; passwords hashed with BCrypt (cost 12).
-- Short-lived JWT access tokens (15 min) + opaque refresh tokens in an `HttpOnly; Secure; SameSite=Strict` cookie,
-  rotated on every use, stored only as SHA-256 hashes, with reuse detection (a replayed token revokes the session).
-- Roles `USER` and `ADMIN`; deny-by-default security; optional bootstrap admin from environment variables.
-- Every new user gets a virtual trading account with **₹1,00,000.00**, created atomically with the user.
-- Users can only ever read their own profile and account (the user id comes from the token, never from the URL).
-- Frontend: login, registration, account/profile page, protected routes, silent session restore and refresh.
-
-**Phase 1 — foundation**
-
-
-- Spring Boot 3.5 backend (Java 21) with a modular-monolith package layout.
-- PostgreSQL 16 with Flyway migrations (`V1__baseline`).
-- `GET /api/v1/system/status` — version, live database/migration state, active market-data mode.
-- Actuator health, liveness and readiness probes; OpenAPI/Swagger UI.
-- Consistent RFC 9457 Problem Details error responses with machine-readable `code`.
-- Correlation ID on every request (`X-Correlation-Id` header + every log line).
-- All configuration via environment variables; no secrets in source.
-- React 19 + TypeScript + Vite + Tailwind CSS frontend with a live **System status** screen.
-- Backend unit tests, a full-stack integration test against a real PostgreSQL 16, and frontend component tests.
+Full explanation: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (diagram, modules, 44 recorded design decisions)
+and the narrative [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
 
 ## Tech stack
 
 | Layer | Technologies |
 |-------|--------------|
-| Backend | Java 21, Spring Boot 3.5, Maven, Spring Web MVC, Bean Validation, Spring Data JPA/Hibernate, Actuator, Springdoc OpenAPI |
-| Database | PostgreSQL 16, Flyway |
-| Frontend | React 19, TypeScript 5.9, Vite 8, Tailwind CSS 4, React Router 7, TanStack Query 5, Lucide icons |
-| Messaging & cache | Apache Kafka 3.9 (KRaft), Spring Kafka, Redis 7.4 (Lettuce), Spring Cache |
-| Testing | JUnit 5, Mockito, AssertJ, MockMvc, Zonky embedded PostgreSQL, Testcontainers (Kafka, Redis), Awaitility, Vitest, Testing Library |
-| Infrastructure | Docker Compose |
-| _Planned_ | Prometheus + Grafana, GitHub Actions, k6 (P9) |
+| Backend | Java 21, Spring Boot 3.5, Maven wrapper, Spring Web MVC, Spring Security (JWT), Bean Validation, Spring Data JPA / Hibernate, Spring WebSocket (STOMP), Spring Kafka, Spring Data Redis, Actuator, Micrometer, Springdoc OpenAPI |
+| Database | PostgreSQL 16, Flyway (migrations V1–V7) |
+| Messaging and cache | Apache Kafka 3.9 (KRaft), Redis 7.4 |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, React Router 7, TanStack Query 5, Zustand, @stomp/stompjs, TradingView Lightweight Charts |
+| Testing | JUnit 5, Mockito, AssertJ, MockMvc, Zonky embedded PostgreSQL, Testcontainers (Kafka, Redis), Awaitility, Vitest, Testing Library, k6 |
+| Operations | Docker, Docker Compose, nginx, Prometheus, Grafana, GitHub Actions |
+
+Everything is free and open source; the development budget was ₹0.
 
 ## Repository layout
 
 ```
 ExchangePRO/
-├── backend/                  Spring Boot application (Maven, Java 21)
+├── backend/                     Spring Boot application (Java 21, Maven wrapper)
 │   ├── src/main/java/com/exchangepro/
-│   │   ├── auth user account instrument marketdata trading matching orderbook
-│   │   ├── portfolio ledger trade notification leaderboard admin   ← feature modules
-│   │   ├── common            error model, web filters (shared by all modules)
-│   │   ├── config            CORS, OpenAPI, typed properties, clock
-│   │   ├── infrastructure    Kafka/Redis/outbox adapters (Phase 6)
-│   │   └── system            system status endpoint
-│   ├── src/main/resources/
-│   │   ├── application.yml
-│   │   └── db/migration/     Flyway SQL migrations (V1__baseline.sql, ...)
-│   └── src/test/             unit tests (*Test) and integration tests (*IT)
-├── frontend/                 React + Vite application
-│   └── src/  components pages layouts hooks services stores types utils charts styles test
-├── docs/ARCHITECTURE.md      architecture and design decisions
-├── docker-compose.yml        local PostgreSQL, Kafka, Redis
-└── .env.example              environment variable template
+│   │   ├── auth user account                identity and virtual accounts
+│   │   ├── instrument marketdata            instruments, SIMULATED prices, candles
+│   │   ├── matching orderbook               custom matching engine, book snapshots
+│   │   ├── trading trade portfolio ledger   orders, settlement, positions, double-entry ledger
+│   │   ├── events infrastructure            outbox, Kafka, Redis adapters
+│   │   ├── realtime notification            WebSocket pushes, notifications
+│   │   ├── leaderboard marketmaker watchlist
+│   │   ├── admin audit system               administration, audit log, status, maintenance
+│   │   └── common config                    errors, filters, security, configuration
+│   ├── src/main/resources/db/migration/     Flyway SQL migrations V1–V7
+│   ├── src/test/                            unit tests (*Test) and integration tests (*IT)
+│   └── Dockerfile
+├── frontend/                    React + Vite application (+ Dockerfile, nginx.conf)
+├── monitoring/                  Prometheus configuration, Grafana provisioning and dashboard
+├── loadtest/k6/                 k6 load test
+├── scripts/                     backup-db.sh, restore-db.sh, e2e/verify.mjs
+├── docs/                        architecture, database, API, operations, security, walkthrough
+├── .github/workflows/ci.yml     continuous integration
+├── docker-compose.yml           PostgreSQL, Kafka, Redis (+ profiles: app, monitoring)
+└── .env.example                 environment variable template
 ```
 
-## Prerequisites
+## Quick start with Docker
 
-All free:
-
-| Tool | Version | Notes |
-|------|---------|-------|
-| JDK | 21 | `java -version` |
-| Node.js | 24.x (≥ 22.13) | `node -v` |
-| Docker Desktop | any recent | Free for personal/education use. Runs PostgreSQL, Kafka and Redis, and the integration tests. Needs WSL 2 on Windows. |
-
-Maven does **not** need to be installed: use the bundled wrapper (`./mvnw` / `mvnw.cmd`).
-
-## Quick start
+Needs only **Docker Desktop** (free for personal and educational use; on Windows it uses WSL 2).
 
 ```bash
-# 1. Configure environment (then edit the passwords in .env)
+# 1. Create your local configuration and replace every "change-me" value with a random secret
 cp .env.example .env
+#    Generate a secret:  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+#    Required for the full stack: POSTGRES_PASSWORD (= DB_PASSWORD), REDIS_PASSWORD, JWT_SECRET (>= 32 chars),
+#    PROMETHEUS_SCRAPE_PASSWORD, GRAFANA_ADMIN_PASSWORD; optional ADMIN_EMAIL / ADMIN_PASSWORD for an admin user.
 
-# 2. Start PostgreSQL, Kafka and Redis
-docker compose up -d
-docker compose ps            # wait until all three are "healthy"
+# 2. Build and start everything (database, Kafka, Redis, backend, frontend, Prometheus, Grafana)
+docker compose --profile app --profile monitoring up -d --build
 
-# 3. Start the backend  (http://localhost:8080)
-cd backend
-./mvnw spring-boot:run       # Windows: mvnw.cmd spring-boot:run
-
-# 4. Start the frontend (http://localhost:5173), in a second terminal
-cd frontend
-npm install
-npm run dev
+# 3. Wait until every service is healthy (first start: a few minutes; it generates price history)
+docker compose --profile app --profile monitoring ps
 ```
 
-Open <http://localhost:5173> — the **System status** page shows backend, database and market-data state.
-The first start on an empty database generates a year of simulated price history, which can take several
-minutes on a slow machine; later starts reuse it.
-The Vite dev server proxies `/api` and `/actuator` to the backend, so no CORS setup is needed in development.
+| URL | What |
+|-----|------|
+| <http://localhost:8088> | The application (register a user, or sign in with your `ADMIN_EMAIL`) |
+| <http://localhost:8180/actuator/health> | Backend health (direct) |
+| <http://localhost:9090> | Prometheus |
+| <http://localhost:3000> | Grafana (user `admin`, password `GRAFANA_ADMIN_PASSWORD`), dashboard "EXCHANGE PRO" |
 
-### Useful URLs
+- Stop the stack, keeping the data: `docker compose --profile app --profile monitoring down`.
+- Delete all data as well: add `-v`.
+- Only the infrastructure (PostgreSQL, Kafka, Redis, for development): `docker compose up -d`.
 
-| URL | Purpose |
-|-----|---------|
-| http://localhost:5173 | Frontend |
-| http://localhost:8080/api/v1/system/status | System status JSON (public) |
-| http://localhost:8080/actuator/health | Health (incl. database) |
-| http://localhost:8080/actuator/health/liveness · `/readiness` | Container probes |
-| http://localhost:8080/swagger-ui.html | Interactive API docs |
-| http://localhost:8080/v3/api-docs | OpenAPI 3 spec |
+More (logs, upgrades, backups, troubleshooting): [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
-## API (Phase 2)
+## Development setup
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| POST | `/api/v1/auth/register` | public | Create user + virtual account, sign in |
-| POST | `/api/v1/auth/login` | public | Sign in |
-| POST | `/api/v1/auth/refresh` | refresh cookie | Rotate refresh token, new access token |
-| POST | `/api/v1/auth/logout` | refresh cookie | Revoke session, clear cookie |
-| GET / PATCH | `/api/v1/users/me` | USER/ADMIN | Own profile / change display name |
-| GET | `/api/v1/accounts/me` | USER | Own virtual balances |
-| GET | `/api/v1/admin/users` | ADMIN | Paginated user list |
-| GET | `/api/v1/system/status` | public | System status |
-
-### Phase 5 endpoints
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| POST | `/api/v1/orders` (header `Idempotency-Key`) | USER | Place an order → `201` (`200` + `Idempotent-Replayed: true` on retry) |
-| DELETE | `/api/v1/orders/{id}` | USER | Cancel an open order; releases reserved cash/shares |
-| GET | `/api/v1/orders/{id}` | USER | Order status |
-| GET | `/api/v1/orders?symbol=&status=OPEN,PARTIALLY_FILLED&page=&size=` | USER | Order history |
-| GET | `/api/v1/trades?symbol=&orderId=&page=&size=` | USER | Own executions (side, price, value, MAKER/TAKER) |
-| GET | `/api/v1/portfolio` | USER | Cash, holdings, average price, realized/unrealized P&L |
-| GET | `/api/v1/accounts/me/ledger` | USER | Account statement (ledger lines) |
-| GET | `/api/v1/admin/ledger/reconciliation` | ADMIN | Proves balances, ledger, orders and positions agree |
-| GET | `/api/v1/admin/audit?accountId=&entityId=` | ADMIN | Audit log |
-
-Example:
+Prerequisites (all free): **JDK 21**, **Node.js 24** (or 22.13 and later), **Docker Desktop**. Maven does not need to be
+installed: use the wrapper (`./mvnw`, or `mvnw.cmd` on Windows).
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/orders   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"   -H "Idempotency-Key: $(uuidgen)"   -d '{"symbol":"INFY","side":"BUY","type":"LIMIT","quantity":10,"limitPrice":"1500.05"}'
+cp .env.example .env          # then set the passwords and JWT_SECRET
+docker compose up -d          # PostgreSQL, Kafka, Redis (wait for "healthy")
+
+cd backend
+./mvnw spring-boot:run        # http://localhost:8080  (Swagger UI: /swagger-ui.html)
+
+cd frontend                   # second terminal
+npm install
+npm run dev                   # http://localhost:5173  (proxies /api and /ws to :8080)
 ```
 
-Rejections that depend on the account (`INSUFFICIENT_FUNDS`, `INSUFFICIENT_SHARES`, `NO_LIQUIDITY`) return
-`201` with `status: REJECTED` and a `rejectReason`; invalid input returns `422 INVALID_ORDER` with a `reason`.
-
-### Phase 9: administration and operations
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/api/v1/admin/system` | ADMIN | Health, engine, outbox, sessions, activity, runtime |
-| GET | `/api/v1/admin/users?query=` | ADMIN | Search users |
-| PATCH | `/api/v1/admin/users/{id}` `{"enabled": false}` | ADMIN | Disable / enable (audited) |
-| GET / PATCH | `/api/v1/admin/instruments[/{symbol}]` `{"tradingEnabled": false}` | ADMIN | Halt / resume trading (audited) |
-| GET | `/api/v1/admin/orders?symbol=&status=&trader=` | ADMIN | All orders |
-| GET | `/api/v1/admin/trades?symbol=` | ADMIN | All trades with buyer and seller |
-| GET | `/actuator/prometheus` | Basic `prometheus:${PROMETHEUS_SCRAPE_PASSWORD}` | Metrics for Prometheus |
-
-### Phase 8: real-time and ranking
-
-| Kind | Destination / path | Who | Content |
-|------|--------------------|-----|---------|
-| WS | `/ws` + STOMP `CONNECT` with `Authorization: Bearer <token>` | signed-in users | the only way in |
-| WS | `/topic/market/quotes` | any user | quote batches |
-| WS | `/topic/market/orderbook/{symbol}` | any user | aggregated book snapshots |
-| WS | `/topic/market/trades/{symbol}` | any user | anonymous executions |
-| WS | `/user/queue/orders`, `/user/queue/trades`, `/user/queue/balance` | the owner only | own order updates, fills, cash |
-| GET | `/api/v1/leaderboard` | USER/ADMIN | top 50 + own rank (public fields only) |
-| GET | `/api/v1/portfolio/performance` | USER | own statistics |
-
-### Phase 7 endpoints
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/api/v1/market/orderbook/{symbol}?depth=1..50` | USER/ADMIN | Aggregated price levels (no owners) |
-| GET | `/api/v1/market/trades/{symbol}?limit=1..100` | USER/ADMIN | Latest executions, anonymous |
-| GET | `/api/v1/watchlist` | USER/ADMIN | Own watchlist |
-| PUT / DELETE | `/api/v1/watchlist/{symbol}` | USER/ADMIN | Add (idempotent, max 50) / remove |
-
-### Phase 6 endpoints
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/api/v1/notifications?unreadOnly=&page=&size=` | USER | Own notifications (from Kafka order events) |
-| GET | `/api/v1/notifications/unread-count` | USER | Unread count |
-| POST | `/api/v1/notifications/{id}/read` | USER | Mark as read |
-| GET | `/actuator/health` | public | Includes `kafka`, `redis`, `outbox` |
-| GET | `/actuator/metrics/{name}` | ADMIN | e.g. `exchangepro.outbox.pending`, `exchangepro.events.dead.lettered` |
-
-Rate-limited requests return `429` with `Retry-After`; every limited endpoint sends `RateLimit-Limit` and
-`RateLimit-Remaining` headers.
-
-### Phase 3 endpoints
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| GET | `/api/v1/instruments?query=&sector=&page=&size=` | USER/ADMIN | Search by symbol or company name |
-| GET | `/api/v1/instruments/sectors` | USER/ADMIN | Sectors |
-| GET | `/api/v1/instruments/{symbol}` | USER/ADMIN | Instrument master data |
-| GET | `/api/v1/market/overview` | USER/ADMIN | All quotes, movers, breadth |
-| GET | `/api/v1/market/quotes/{symbol}` | USER/ADMIN | One quote |
-| GET | `/api/v1/market/candles/{symbol}?timeframe=1m\|5m\|15m\|1h\|1d&limit=1..1000` | USER/ADMIN | OHLCV candles |
-| WS | `/ws` → STOMP `SUBSCRIBE /topic/market/quotes` | public (read-only) | Live quote batches (`type: QUOTES, version: 1`) |
-
-Full, interactive documentation: <http://localhost:8080/swagger-ui.html> (click **Authorize** and paste an access token).
+- Don't run the host backend and the containerized backend (`--profile app`) against the same database at the
+  same time: both would run a matching engine.
+- The first start on an empty database generates a year of simulated history, which can take a few minutes on
+  a slow machine.
 
 ## Environment variables
 
-Defined in [`.env.example`](.env.example). The backend reads them from the real environment first, then from the
-repository-root `.env` file. Docker Compose reads `.env` automatically.
+All configuration comes from environment variables; no secret is in the source code.
 
-| Variable | Default | Used by | Description |
-|----------|---------|---------|-------------|
-| `POSTGRES_DB` | `exchangepro` | Compose | Database name created in the container |
-| `POSTGRES_USER` | `exchangepro` | Compose | Database owner role |
-| `POSTGRES_PASSWORD` | _(required)_ | Compose | Database password |
-| `POSTGRES_PORT` | `5432` | Compose | Host port mapped to PostgreSQL |
-| `DB_URL` | `jdbc:postgresql://localhost:5432/exchangepro` | Backend | JDBC URL |
-| `DB_USERNAME` | `exchangepro` | Backend | Database user |
-| `DB_PASSWORD` | _(required)_ | Backend | Database password |
-| `DB_POOL_MAX_SIZE` | `10` | Backend | HikariCP maximum pool size |
-| `SERVER_PORT` | `8080` | Backend | HTTP port |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Backend | Comma-separated allowed browser origins |
-| `HEALTH_SHOW_DETAILS` | `never` | Backend | Actuator health details: `never` / `when-authorized` / `always` |
-| `LOG_LEVEL_APP` | `INFO` | Backend | Log level for `com.exchangepro.*` |
-| `JWT_SECRET` | _(required)_ | Backend | HMAC key for access tokens, ≥ 32 characters. Generate: `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"` |
-| `JWT_ACCESS_TOKEN_TTL` | `PT15M` | Backend | Access-token lifetime (ISO-8601 duration) |
-| `REFRESH_TOKEN_TTL` | `P7D` | Backend | Refresh-token / session lifetime |
-| `REFRESH_COOKIE_SECURE` | `true` | Backend | `Secure` flag on the refresh cookie (browsers allow it on http://localhost) |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | _(empty)_ | Backend | Optional: creates this ADMIN user at startup if it does not exist |
-| `MARKET_SIMULATION_ENABLED` | `true` | Backend | Run the price simulator's ticker |
-| `MARKET_SIMULATION_TICK_INTERVAL` | `PT1S` | Backend | Time between price updates |
-| `MARKET_SIMULATION_TIME_SCALE` | `2` | Backend | Simulation speed (1 = realistic volatility per real second) |
-| `MARKET_SIMULATION_SEED` | `20260101` | Backend | Random seed; same seed ⇒ same price paths |
-| `MATCHING_PARTITIONS` | `4` | Backend | Matching-engine worker threads (each instrument always uses the same one) |
-| `MARKET_MAKER_ENABLED` | `true` | Backend | Run the SIMULATED liquidity provider |
-| `MARKET_MAKER_REFRESH_INTERVAL` | `PT15S` | Backend | How often it checks and refreshes its quotes |
-| `KAFKA_PORT` | `9092` | Compose | Host port of Kafka |
-| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Backend | Kafka brokers |
-| `KAFKA_TOPIC_PARTITIONS` | `3` | Backend | Partitions per topic (created at startup) |
-| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Backend / Compose | Redis address |
-| `REDIS_PASSWORD` | _(required for Compose)_ | Compose + Backend | Redis password |
-| `RATE_LIMIT_ENABLED` | `true` | Backend | Turn rate limiting off (e.g. load tests) |
-| `OUTBOX_RELAY_ENABLED` | `true` | Backend | Publish outbox events to Kafka |
-| `JWT_SECRET` (Compose) | _(required for `--profile app`)_ | Compose | Passed to the backend container |
-| `BACKEND_PORT` / `FRONTEND_PORT` | `8180` / `8088` | Compose | Host ports of the containerized app |
-| `API_DOCS_ENABLED` | `true` (`false` in Compose) | Backend | Swagger UI and `/v3/api-docs` |
-| `FORWARD_HEADERS_STRATEGY` | `none` (`native` in Compose) | Backend | Trust `X-Forwarded-For` from private-network proxies |
-| `PROMETHEUS_SCRAPE_PASSWORD` | _(empty = disabled)_ | Backend + Prometheus | Basic-auth password of `/actuator/prometheus` |
-| `GRAFANA_ADMIN_PASSWORD` | _(required for `--profile monitoring`)_ | Grafana | Grafana `admin` password |
-| `SPRING_PROFILES_ACTIVE=json-logs` | _(off)_ | Backend | JSON (ECS) log lines |
-| `MARKET_DATA_MODE` | `SIMULATION` | Backend | `SIMULATION` only; `REAL` is refused at startup until a licensed provider exists |
-| `VITE_DEV_BACKEND_URL` | `http://localhost:8080` | Frontend (dev) | Target of the Vite dev proxy |
-| `VITE_API_BASE_URL` | _(empty = same origin)_ | Frontend | Absolute API base URL for production builds |
+- The template is [`.env.example`](.env.example). Copy it to `.env`, which is git-ignored and must never be
+  committed.
+- Docker Compose reads `.env` automatically. The backend reads real environment variables first, then
+  `../.env`.
+
+**Database, Kafka, Redis**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `POSTGRES_DB` / `POSTGRES_USER` | `exchangepro` | Database and owner created in the container |
+| `POSTGRES_PASSWORD` | _required_ | Database password (Compose) |
+| `POSTGRES_PORT` | `5432` | Host port of PostgreSQL |
+| `DB_URL` | `jdbc:postgresql://localhost:5432/exchangepro` | Backend JDBC URL (Compose sets its own) |
+| `DB_USERNAME` / `DB_PASSWORD` | `exchangepro` / _required_ | Backend database credentials |
+| `DB_POOL_MAX_SIZE` | `10` | HikariCP pool size |
+| `KAFKA_PORT` | `9092` | Host port of Kafka |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka brokers (Compose uses `kafka:19092` inside the network) |
+| `KAFKA_TOPIC_PARTITIONS` | `3` | Partitions per topic, created at startup |
+| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Redis address |
+| `REDIS_PASSWORD` | _required_ | Redis password (Compose and backend) |
+
+**Backend server and security**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SERVER_PORT` | `8080` | HTTP port |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Allowed browser origins, comma-separated |
+| `JWT_SECRET` | _required_ | HMAC key for access tokens, at least 32 characters |
+| `JWT_ACCESS_TOKEN_TTL` | `PT15M` | Access-token lifetime (ISO-8601) |
+| `REFRESH_TOKEN_TTL` | `P7D` | Session lifetime |
+| `REFRESH_COOKIE_SECURE` | `true` | `Secure` flag of the refresh cookie (browsers accept it on `http://localhost`) |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | _empty_ | Optional: creates this ADMIN user at startup if missing |
+| `RATE_LIMIT_ENABLED` | `true` | Rate limiting (switch off only for experiments) |
+| `FORWARD_HEADERS_STRATEGY` | `none` (`native` in Compose) | Trust `X-Forwarded-For` from private-network proxies |
+| `API_DOCS_ENABLED` | `true` (`false` in Compose) | Swagger UI and `/v3/api-docs` |
+| `HEALTH_SHOW_DETAILS` | `never` | Health details: `never`, `when-authorized` or `always` |
+| `LOG_LEVEL_APP` | `INFO` | Log level of `com.exchangepro` |
+| `SPRING_PROFILES_ACTIVE` | _empty_ | `json-logs` for JSON (ECS) log lines |
+
+**Market data and trading**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `MARKET_DATA_MODE` | `SIMULATION` | The only supported mode; `REAL` is refused at startup |
+| `MARKET_SIMULATION_ENABLED` | `true` | Run the price simulator |
+| `MARKET_SIMULATION_TICK_INTERVAL` | `PT1S` | Time between price updates |
+| `MARKET_SIMULATION_TIME_SCALE` | `2` | Simulation speed |
+| `MARKET_SIMULATION_SEED` | `20260101` | Random seed (same seed, same prices) |
+| `MATCHING_PARTITIONS` | `4` | Matching-engine threads |
+| `MARKET_MAKER_ENABLED` | `true` | Run the SIMULATED liquidity provider |
+| `MARKET_MAKER_REFRESH_INTERVAL` | `PT15S` | How often it refreshes its quotes |
+| `OUTBOX_RELAY_ENABLED` | `true` | Publish outbox events to Kafka |
+
+**Docker deployment and monitoring**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `BACKEND_PORT` / `FRONTEND_PORT` | `8180` / `8088` | Host ports of the containerized app |
+| `PROMETHEUS_SCRAPE_PASSWORD` | _empty = endpoint off_ | Basic-auth password of `/actuator/prometheus` (user `prometheus`) |
+| `PROMETHEUS_PORT` / `GRAFANA_PORT` | `9090` / `3000` | Host ports |
+| `GRAFANA_ADMIN_PASSWORD` | _required for `monitoring`_ | Grafana `admin` password |
+
+**Frontend**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `VITE_DEV_BACKEND_URL` | `http://localhost:8080` | Target of the Vite dev proxy |
+| `VITE_API_BASE_URL` | _empty = same origin_ | Absolute API URL for a separately hosted build |
 
 ## Testing
 
 ### Backend
 
+Docker Desktop must be running.
+
 ```bash
 cd backend
-./mvnw test       # unit + web-slice tests (*Test) — fast, no database
-./mvnw verify     # also runs integration tests (*IT) against a real PostgreSQL 16
+./mvnw test       # unit and web-slice tests (*Test), fast, no database
+./mvnw verify     # also the integration tests (*IT)
 ```
 
-Integration tests use **Zonky embedded PostgreSQL** (real PostgreSQL 16 binaries, in-process) and
-**Testcontainers** for real Kafka and Redis, so **Docker Desktop must be running** for `./mvnw verify`.
-The containers are started once and shared by all integration-test classes.
+The integration tests run on real infrastructure:
 
-### Matching-engine benchmark (optional, ~30 s)
+- **PostgreSQL 16**, via Zonky embedded PostgreSQL;
+- **Kafka and Redis**, via Testcontainers.
+
+They cover authentication, trading, ledger and settlement, concurrency (no double spending or overselling),
+events, WebSockets and multi-user isolation, and the admin API.
+
+Matching-engine benchmark (optional, about 30 s):
 
 ```bash
-cd backend
 ./mvnw test -Dtest=MatchingEngineBenchmark -Dsurefire.excludedGroups=
 ```
 
@@ -419,63 +325,146 @@ cd backend
 
 ```bash
 cd frontend
-npm run typecheck   # TypeScript, strict mode
-npm run lint        # ESLint
-npm test            # Vitest + Testing Library
-npm run build       # production build into dist/
+npm run typecheck && npm run lint && npm test && npm run build
 ```
 
-> **Windows + Git Bash note:** if Vitest reports `failed to find the current suite`, you entered the folder with a
-> lower-case drive letter (`cd /c/...` → `c:\`). Use `cd "C:/ExchangePRO/frontend"` or run the tests from
-> PowerShell, CMD or your IDE. It is a Vitest module-resolution quirk, not a test failure.
+> **Windows + Git Bash:** if Vitest reports `failed to find the current suite`, enter the folder with an
+> upper-case drive letter (`cd "C:/ExchangePRO/frontend"`) or use PowerShell. This is a path quirk, not a test
+> failure.
+
+### End-to-end verification of a running deployment
+
+`scripts/e2e/verify.mjs` drives the real system over HTTP and WebSocket. It makes 48 checks:
+
+- registration and the opening ledger entry;
+- market data;
+- WebSocket authentication;
+- market, limit and partial fills, idempotent replay and cancellation, with exact cash checks;
+- ledger and portfolio arithmetic;
+- private pushes and cross-user isolation;
+- admin functions: reconciliation, trading halt, disabling a user.
+
+```bash
+cd frontend && npm install && cd ..        # provides the STOMP client used by the script
+node scripts/e2e/verify.mjs                # default http://localhost:8088; BASE_URL=... to change
+```
+
+The script needs `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` for the admin checks. It exits with status 1 if any
+check fails.
+
+### Load test
+
+k6 must be installed, or run it with the `grafana/k6` Docker image. Usage is in
+[`loadtest/k6/trading.js`](loadtest/k6/trading.js) and [OPERATIONS.md](docs/OPERATIONS.md).
+
+Measured result on the development laptop: 13,143 requests in 2 minutes, 0 errors, order placement p95 198 ms.
+
+### CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs these on every push and pull request:
+
+- backend `verify`;
+- frontend audit, lint, typecheck, tests and build;
+- Compose validation and the Docker image builds.
 
 ## Market data policy
 
-The development budget is ₹0, and market data is licensed. Therefore:
+The development budget is ₹0, and real market data is licensed. Therefore:
 
-1. **SIMULATION mode** (default, fully functional from Phase 3): prices, OHLC candles, volume and bid/ask are
-   generated by the platform. Every price display carries the `SIMULATED DATA` label. Generated prices are never
-   presented as genuine exchange prices.
-2. **REAL mode** is a pluggable provider interface. It will only be enabled for a free source whose terms
-   explicitly allow multi-user display/redistribution, with attribution, source and last-updated timestamp shown.
-   No such provider is integrated; the backend **refuses to start** with `MARKET_DATA_MODE=REAL`.
-3. No scraping of NSE/BSE websites, no paid APIs, no redistribution of personal API access.
+1. **SIMULATION is the only mode.** Prices, candles, volumes and bid/ask are generated by the platform and every
+   price display carries the `SIMULATED DATA` label. Generated prices are never presented as genuine exchange
+   prices. Instrument names and symbols are real (public information); their prices are not.
+2. **REAL mode is only an interface.** It may be enabled only for a free source whose terms explicitly allow
+   multi-user display and redistribution, with the source, attribution and last-updated time shown. No such
+   provider is integrated. The backend **refuses to start** with `MARKET_DATA_MODE=REAL`.
+3. **No scraping and no paid data.** No scraping of NSE/BSE websites, no paid APIs, no redistribution of personal
+   API access.
 
 ## Known limitations
 
-- No self-trade prevention: a user's own BUY can match their own SELL (settled correctly, shown as two fills).
-- No trading fees, taxes or brokerage; orders are day-less (good till cancelled); no circuit limits or
-  trading sessions.
-- A MARKET BUY reserves exactly the cost of the liquidity in the book at that moment; if the account cannot
-  afford all of it, the whole order is rejected (no "buy what I can afford").
-- The market maker's share inventory is issued from nothing at its creation (audited as `SHARES_ISSUED`);
-  shares are not part of the double-entry cash ledger (positions and trades are their record).
-- Each order is processed in a database transaction on its engine thread, so throughput is bounded by
-  PostgreSQL, far below the in-memory engine benchmark. End-to-end throughput has not been measured yet
-  (load testing is Phase 9).
-- The market maker creates new order rows when it re-quotes (only when a quote drifts > 0.10 %); no clean-up of
-  old finished orders yet.
+**Trading model**
 
-- The simulated market trades continuously (24×7, no NSE sessions or holidays); days are IST calendar days.
-- If the backend is stopped, the simulator resumes from the last stored price; the stopped period has no candles.
-- Quote bid/ask come from the simulator; the order book is real and is fed by the market maker and users.
-- The in-memory broker of Spring (simple broker) serves WebSocket clients of ONE instance. Private pushes work
-  across instances (Kafka), but order-book pushes come from the instance that runs the matching engine. A
-  multi-instance deployment would need an external STOMP broker relay (e.g. RabbitMQ).
-- Pushes are best effort (no replay of missed messages); on reconnect the screens re-read state over REST.
-- Leaderboard returns are recomputed every 30 s; display names are visible to other users on it.
-- Order and preference settings ("confirm orders", default order type) are stored per browser, not per account.
+- There is no self-trade prevention: a user's BUY can match their own SELL. It is settled correctly and shown as
+  two fills.
+- There are no fees, taxes, circuit limits, trading sessions or holidays.
+  - Orders are good till cancelled.
+  - The simulated market runs 24×7, with days in IST.
+- A MARKET BUY that cannot afford all the liquidity in the book is rejected as a whole.
+- The market maker's starting shares were issued once (audited as `SHARES_ISSUED`). Shares are tracked in
+  positions and trades, not in the cash ledger.
+- While the backend is stopped, no candles are produced; the simulator resumes from the last price.
 
-- Login rate limiting is per IP only (no per-account lockout). Behind a reverse proxy set
-  `FORWARD_HEADERS_STRATEGY=native` (the Compose deployment does).
-- `processed_events` rows are purged after 30 days; the market maker's finished orders are never archived.
-- Event delivery is at-least-once, not exactly-once: consumers are idempotent instead. Only one outbox relay
-  should run per database to keep strict publication order (a second one is safe but may reorder events).
-- Kafka runs as a single broker with replication factor 1 (development setup); Redis has no persistence
-  (it only holds caches and counters).
-- There is no password-change or password-reset flow (no e-mail service on a ₹0 budget).
-- The GitHub Actions workflow is validated locally (actionlint) but has not run on GitHub before your first push.
+**Scale and infrastructure**
+
+- Throughput is bounded by one PostgreSQL transaction per order, far below the in-memory engine.
+- The WebSocket broker is Spring's in-memory broker.
+  - Private pushes work across instances, because they go through Kafka.
+  - A multi-instance deployment would still need an external STOMP broker (for example RabbitMQ) for public
+    order-book pushes.
+- Real-time pushes are best effort: missed messages are not replayed, so screens re-read state over REST after
+  a reconnect.
+- Event delivery is at-least-once, with idempotent consumers. Only one outbox relay should run per database to
+  keep strict ordering.
+- The development setup has a single Kafka broker (replication factor 1), and Redis has no persistence (it holds
+  only caches and counters).
+
+**Security and accounts**
+
+- It is not production-ready ([security review §10](docs/SECURITY_REVIEW.md)):
+  - no TLS termination;
+  - secrets in a `.env` file instead of a secret manager;
+  - no MFA;
+  - login limits are per IP only.
+- There is no password change or reset (no e-mail service on a ₹0 budget).
+- The UI preferences (confirm orders, default order type) are stored per browser.
+
+**Housekeeping**
+
+- The leaderboard is recomputed every 30 s. Display names are public on it.
+- The market maker's finished orders are not archived. `processed_events` rows are purged after 30 days.
+
+## Future improvements
+
+**Trading features**
+
+- Self-trade prevention.
+- Stop and stop-limit orders, time-in-force options (IOC, FOK, DAY), and trading sessions with an opening
+  auction.
+- Fees and taxes in the ledger.
+- Corporate actions.
+- Shares as a ledger asset, so share movements are double-entry too.
+
+**Scale and reliability**
+
+- An external STOMP broker relay and multiple backend instances.
+- Sharding the matching engine across nodes.
+- A replicated Kafka cluster and Redis persistence or a Redis cluster.
+- Event replay on WebSocket reconnect (sequence numbers per user).
+- Archiving old orders and trades; table partitioning for `ledger_entries` and `trades`.
+
+**Security and accounts**
+
+- A password reset and change flow, e-mail verification, MFA, and per-account login lock-out.
+- TLS, a secret manager, and OpenTelemetry tracing.
+
+**Product**
+
+- A licensed real-time market-data provider behind the existing `REAL` mode interface, only if a free and
+  redistributable one becomes available.
+- Contests (timed leaderboard rounds) and portfolio history charts.
+
+## Documentation
+
+| Document | Contents |
+|----------|----------|
+| [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | How the whole system works: the life of a user and an order |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture diagram, modules, matching engine, ledger, events, real time, frontend, decisions log |
+| [docs/DATABASE.md](docs/DATABASE.md) | ER diagram, tables, integrity rules, indexes, migrations |
+| [docs/API.md](docs/API.md) | REST endpoints, error codes, WebSocket destinations, Kafka topics |
+| [docs/openapi.json](docs/openapi.json) | OpenAPI 3.1 specification (exported from the backend) |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Docker deployment, monitoring, backups, load testing, troubleshooting |
+| [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | Threat model, controls, residual risks |
 
 ## License
 
-Educational project. Not affiliated with NSE, BSE or any broker.
+This is an educational project. It is not affiliated with NSE, BSE or any broker.
