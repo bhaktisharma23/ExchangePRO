@@ -13,6 +13,9 @@ import { floorToTick } from '@/utils/decimal';
 import { formatInr, formatPrice } from '@/utils/format';
 import { describeError } from '@/utils/apiErrors';
 import { describeRejectReason, type Order, type OrderSide, type OrderType, type PlaceOrderRequest } from '@/types/trading';
+import type { TradeInsightQuery } from '@/types/assistant';
+import { TradeInsightPanel } from '@/components/assistant/TradeInsightPanel';
+import { Sparkles } from 'lucide-react';
 
 interface OrderFormProps {
   symbol: string;
@@ -47,6 +50,7 @@ export function OrderForm(props: OrderFormProps) {
   const [pickedAt, setPickedAt] = useState<number>();
   const [touched, setTouched] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [showInsight, setShowInsight] = useState(false);
   const idempotencyKey = useRef(newKey());
   const place = usePlaceOrder();
 
@@ -68,6 +72,17 @@ export function OrderForm(props: OrderFormProps) {
     [side, type, quantity, limitPrice, tickSize, lotSize, bestAsk, bestBid, availableCash, availableShares],
   );
 
+  // The assistant needs a well-formed order; it still runs when cash or shares are short (it explains that too).
+  const wellFormed = Object.keys(check.errors).length === 0;
+  const trimmedPrice = limitPrice.trim();
+  const insightQuery = useMemo<TradeInsightQuery | null>(
+    () =>
+      wellFormed
+        ? { symbol, side, type, quantity: Number(quantity), ...(type === 'LIMIT' ? { limitPrice: trimmedPrice } : {}) }
+        : null,
+    [wellFormed, symbol, side, type, quantity, trimmedPrice],
+  );
+
   const request: PlaceOrderRequest = {
     symbol,
     side,
@@ -82,11 +97,13 @@ export function OrderForm(props: OrderFormProps) {
       {
         onSuccess: (order) => {
           setConfirming(false);
+          setShowInsight(false);
           idempotencyKey.current = newKey(); // the next order is a different order
           announce(order);
         },
         onError: (error) => {
           setConfirming(false);
+          setShowInsight(false);
           // Definitive refusals start a new attempt; an unknown outcome keeps the key so "retry" is safe.
           if (!(error instanceof ApiError) || !(error.isNetworkError || error.code === 'TRADING_UNAVAILABLE')) {
             idempotencyKey.current = newKey();
@@ -94,6 +111,12 @@ export function OrderForm(props: OrderFormProps) {
         },
       },
     );
+  }
+
+  /** Pros & cons on request, from where the order can also be placed. The price is pinned like on submit. */
+  function openInsight() {
+    if (type === 'LIMIT' && priceInput === null && limitPrice) setPriceInput(limitPrice);
+    setShowInsight(true);
   }
 
   function onSubmit(event: FormEvent) {
@@ -121,7 +144,7 @@ export function OrderForm(props: OrderFormProps) {
           place.reset();
         }}
         options={[
-          { value: 'BUY', label: 'Buy', activeClass: 'bg-up text-canvas' },
+          { value: 'BUY', label: 'Buy', activeClass: 'bg-up text-white' },
           { value: 'SELL', label: 'Sell', activeClass: 'bg-down text-white' },
         ]}
       />
@@ -177,9 +200,12 @@ export function OrderForm(props: OrderFormProps) {
         type="submit"
         loading={place.isPending && !confirming}
         disabled={!check.valid && touched}
-        className={`w-full ${buy ? '!bg-up !text-canvas hover:!bg-up/90' : '!bg-down hover:!bg-down/90'}`}
+        className={`w-full ${buy ? '!bg-up !text-white hover:!bg-up/90' : '!bg-down hover:!bg-down/90'}`}
       >
         {buy ? 'Buy' : 'Sell'} {symbol}
+      </Button>
+      <Button type="button" variant="secondary" onClick={openInsight} className="w-full">
+        <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden /> Pros &amp; cons (AI Assistant)
       </Button>
 
       <ConfirmDialog
@@ -188,6 +214,7 @@ export function OrderForm(props: OrderFormProps) {
         confirmLabel={`${buy ? 'Buy' : 'Sell'} ${request.quantity} ${symbol}`}
         tone={buy ? 'buy' : 'sell'}
         busy={place.isPending}
+        size="lg"
         onConfirm={submit}
         onCancel={() => setConfirming(false)}
       >
@@ -202,6 +229,25 @@ export function OrderForm(props: OrderFormProps) {
           </Row>
         </dl>
         <p className="mt-3 text-[11px]">Simulated trading with virtual funds.</p>
+        <div className="mt-3 border-t border-line pt-3">
+          <TradeInsightPanel query={insightQuery} />
+        </div>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={showInsight && !confirming}
+        title={`Pros & cons: ${buy ? 'buy' : 'sell'} ${request.quantity || ''} ${symbol}`}
+        confirmLabel={`${buy ? 'Buy' : 'Sell'} ${request.quantity || ''} ${symbol}`}
+        cancelLabel="Close"
+        tone={buy ? 'buy' : 'sell'}
+        busy={place.isPending}
+        confirmDisabled={!check.valid}
+        size="lg"
+        onConfirm={submit}
+        onCancel={() => setShowInsight(false)}
+      >
+        <TradeInsightPanel query={insightQuery} />
+        {check.blocking && <p className="mt-2 text-[12px] text-down">{check.blocking}</p>}
       </ConfirmDialog>
     </form>
   );

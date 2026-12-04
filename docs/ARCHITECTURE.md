@@ -521,3 +521,4 @@ Naming: `*Test` runs in `mvn test` (Surefire); `*IT` runs in `mvn verify` (Fails
 | D42 | Admin trading halt as an instrument flag, enforced at order entry | Resting orders stay cancellable; market data continues; no engine restart needed. |
 | D43 | nginx in front of the SPA proxies `/api` and `/ws` | Same origin (no CORS), one place for security headers, metrics not exposed publicly. |
 | D44 | Documented as NOT production-ready | Required production checks (TLS, HA, secrets management, independent security testing) have not been done. |
+| D45 | Beginner's "AI Assistant" built from rules and a hand-written guide, not a language model | ₹0 budget; every number is calculated exactly (BigDecimal) from data; answers are reviewed text, so it cannot invent facts; it says "I don't know" below a match threshold; fully unit-tested. Trade-off: it only knows its 56 topics. |

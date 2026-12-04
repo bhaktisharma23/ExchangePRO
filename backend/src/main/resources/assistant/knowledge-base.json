@@ -1,0 +1,453 @@
+{
+  "version": 1,
+  "topics": [
+    {
+      "id": "what-is-stock",
+      "category": "Basics",
+      "title": "What is a stock (share)?",
+      "keywords": ["what is a share", "what is a stock", "what is equity", "what are shares", "what are stocks", "shares mean", "stock mean", "shareholder", "own a company", "owning a stock", "owning shares", "owning a share"],
+      "answer": "A share (also called a stock or equity) is a small piece of ownership in a company. If a company has 1 crore shares and you own 1,000 of them, you own 0.01% of that company.\n\nAs a shareholder you benefit when the company does well: the share price may rise, and the company may pay part of its profit as dividends. If the company does badly, the share price can fall, and in the worst case (the company fails) you can lose all the money you put in.\n\nShares are bought and sold on a stock exchange, at a price set by buyers and sellers.",
+      "related": ["stock-exchange", "how-prices-move", "dividend"]
+    },
+    {
+      "id": "stock-exchange",
+      "category": "Basics",
+      "title": "What is a stock exchange?",
+      "keywords": ["stock exchange", "exchange", "nse", "bse", "national stock exchange", "bombay stock exchange", "stock market"],
+      "answer": "A stock exchange is a regulated marketplace where buyers and sellers of shares meet. It matches their orders, records every trade and publishes prices.\n\nIndia's two main exchanges are the National Stock Exchange (NSE) and the BSE (formerly the Bombay Stock Exchange). Investors do not trade on them directly: they place orders through a registered stockbroker.\n\nIn this app, EXCHANGE PRO plays the role of the exchange: it has its own order book and matching engine. It is a simulation and is not connected to NSE or BSE.",
+      "related": ["order-book", "price-time-priority", "sebi-regulator"]
+    },
+    {
+      "id": "how-prices-move",
+      "category": "Basics",
+      "title": "Why do share prices go up and down?",
+      "keywords": ["why price", "price go up", "price go down", "price move", "price change", "why did it fall", "why did it rise", "supply and demand", "price rise", "price fall"],
+      "answer": "A share price is simply the price at which the last buyer and seller agreed to trade. It rises when more people want to buy than to sell at the current price, and falls when more want to sell.\n\nWhat changes their minds:\n- the company's results (profit, sales, growth) and news about it\n- the economy, interest rates and government policy\n- news about the whole sector or market\n- mood: fear and greed can move prices more than facts in the short term\n\nIn the short term prices are noisy and hard to predict. Over many years, they tend to follow how much the company actually earns.\n\nIn this app the prices are SIMULATED: a computer model moves them, so no real news is behind them.",
+      "related": ["simulated-data", "volatility", "risk-return"]
+    },
+    {
+      "id": "bid-ask-spread",
+      "category": "Orders",
+      "title": "Bid, ask and spread",
+      "keywords": ["bid", "ask", "offer", "spread", "bid ask", "best bid", "best ask", "bid price", "ask price"],
+      "answer": "- The bid is the highest price a buyer is currently willing to pay.\n- The ask (or offer) is the lowest price a seller is currently willing to accept.\n- The spread is the gap between them: ask minus bid.\n\nIf you buy with a market order, you pay the ask. If you sell with a market order, you receive the bid. So buying and immediately selling again would lose roughly the spread. A narrow spread is a sign of a liquid, actively traded share.\n\nIn this app you can see the bids (green) and asks (red) in the order book on the trading screen.",
+      "related": ["order-book", "liquidity", "market-order"]
+    },
+    {
+      "id": "order-book",
+      "category": "Orders",
+      "title": "What is the order book?",
+      "keywords": ["order book", "market depth", "depth", "book", "levels", "buy orders", "sell orders"],
+      "answer": "The order book is the list of all orders that are waiting to trade in one share.\n\n- Bids (buy orders) are sorted from the highest price down.\n- Asks (sell orders) are sorted from the lowest price up.\n- Each row shows a price, the total quantity at that price and how many orders make it up.\n\nWhen a new order arrives that can trade with the other side (for example a buy at or above the lowest ask), the exchange matches them and a trade happens. Orders that cannot trade yet stay in the book.\n\nIn this app, click a price in the order book to copy it into your order ticket.",
+      "related": ["bid-ask-spread", "price-time-priority", "limit-order"]
+    },
+    {
+      "id": "market-order",
+      "category": "Orders",
+      "title": "What is a market order?",
+      "keywords": ["market order", "buy at market", "sell at market", "market price order", "instant order"],
+      "answer": "A market order says: buy (or sell) this quantity now, at the best prices available.\n\n- Pro: it executes immediately if there is anyone on the other side.\n- Con: you do not control the price. A large order can use several price levels of the order book, so your average price can be worse than the price you saw.\n\nIn this app, any part of a market order that cannot be filled immediately is cancelled; it never waits in the book.",
+      "related": ["limit-order", "market-vs-limit", "bid-ask-spread"]
+    },
+    {
+      "id": "limit-order",
+      "category": "Orders",
+      "title": "What is a limit order?",
+      "keywords": ["limit order", "limit price", "set my price", "price limit", "pending order", "resting order"],
+      "answer": "A limit order says: buy at this price or lower (or: sell at this price or higher).\n\n- Pro: you will never pay more (or receive less) than your limit.\n- Con: it may not execute at all. If the market never reaches your price, the order waits in the order book.\n\nA limit order that can trade immediately (for example a buy limit at or above the best ask) executes right away at the best available prices, never worse than the limit. Whatever cannot trade stays in the book until it fills or you cancel it.",
+      "related": ["market-order", "market-vs-limit", "partial-fill", "cancel-order"]
+    },
+    {
+      "id": "market-vs-limit",
+      "category": "Orders",
+      "title": "Market or limit order: which should I use?",
+      "keywords": ["market or limit", "market order or limit order", "limit order or market order", "market vs limit", "limit vs market", "which order type", "difference between market and limit", "order type"],
+      "answer": "Use a limit order when the price matters more to you than speed: you set the worst price you accept. It is the safer default for beginners, especially in shares with a wide spread or a thin order book.\n\nUse a market order when getting the trade done now matters more than the exact price, and only in actively traded shares with a narrow spread.\n\nA common middle way: a limit order at or slightly beyond the current best price. It usually executes immediately, but protects you from a sudden bad price.",
+      "related": ["market-order", "limit-order", "bid-ask-spread"]
+    },
+    {
+      "id": "partial-fill",
+      "category": "Orders",
+      "title": "What is a partial fill?",
+      "keywords": ["partial fill", "partially filled", "partly filled", "only some shares", "not fully filled", "remaining quantity", "open quantity"],
+      "answer": "An order is partially filled when only part of its quantity has traded. Example: you place a limit buy for 15 shares at ₹100, but only 10 shares are offered at ₹100 or less. You get 10 shares now; the other 5 wait in the order book.\n\nThe filled part is final. For the open part you can wait or cancel it; cancelling releases the money that was reserved for it.\n\nIn this app, a market order's unfilled part is cancelled automatically, while a limit order's open part stays in the book.",
+      "related": ["limit-order", "cancel-order", "reserved-cash"]
+    },
+    {
+      "id": "price-time-priority",
+      "category": "Orders",
+      "title": "How are orders matched?",
+      "keywords": ["matching", "how are orders matched", "matching engine", "price time priority", "fifo", "who gets filled first", "queue", "priority"],
+      "answer": "Exchanges match orders by price-time priority:\n\n1. Price first: the highest bid and the lowest ask trade first.\n2. Then time: at the same price, the order that arrived earlier is filled first (first in, first out).\n\nThe trade happens at the price of the order that was already waiting in the book. So if you send a buy limit at ₹105 while someone is asking ₹100, you buy at ₹100.\n\nThis app's custom matching engine follows exactly these rules.",
+      "related": ["order-book", "limit-order", "partial-fill"]
+    },
+    {
+      "id": "tick-lot-size",
+      "category": "Orders",
+      "title": "Tick size and lot size",
+      "keywords": ["tick", "tick size", "lot", "lot size", "price step", "minimum price change", "0.05"],
+      "answer": "- Tick size is the smallest step a price can move. With a tick of ₹0.05, a price of ₹100.05 is valid but ₹100.03 is not. Indian exchanges set the tick size by share and price range; it is a few paise and can be smaller for low-priced shares.\n- Lot size is the smallest quantity you can trade. For shares in the normal cash market it is 1.\n\nIn this app every instrument has a tick size of ₹0.05 and a lot size of 1. The order ticket rejects prices that are not on the tick grid.",
+      "related": ["limit-order", "order-rejected"]
+    },
+    {
+      "id": "cancel-order",
+      "category": "Trading in this app",
+      "title": "How do I cancel an order?",
+      "keywords": ["cancel", "cancel order", "cancel my order", "remove order", "withdraw order", "change order", "modify order"],
+      "answer": "Open orders (OPEN or PARTIALLY_FILLED) can be cancelled from the Open orders panel on the trading screen or from the Orders page.\n\nCancelling removes the order's remaining quantity from the order book and immediately releases the cash (for a buy) or shares (for a sell) that were reserved for it. Shares that already traded stay traded.\n\nTo change an order's price or quantity, cancel it and place a new one.",
+      "related": ["reserved-cash", "partial-fill"]
+    },
+    {
+      "id": "reserved-cash",
+      "category": "Trading in this app",
+      "title": "Why is part of my cash reserved?",
+      "keywords": ["reserved", "reserved cash", "blocked", "blocked money", "money locked", "available cash", "reserved balance", "reserved shares"],
+      "answer": "When you place a buy order, the money it might need is set aside (reserved) so you cannot spend the same rupee twice. When you place a sell order, the shares are reserved in the same way.\n\n- When the order trades, the reserved money pays for the shares.\n- If it trades at a better price than your limit, the difference goes back to your available cash.\n- When you cancel the order, the rest is released immediately.\n\nTotal cash = available + reserved.",
+      "related": ["cancel-order", "order-rejected"]
+    },
+    {
+      "id": "order-rejected",
+      "category": "Trading in this app",
+      "title": "Why was my order rejected?",
+      "keywords": ["rejected", "order rejected", "insufficient funds", "insufficient shares", "no liquidity", "not enough cash", "not enough shares", "failed order", "order failed", "trading halted"],
+      "answer": "Common reasons in this app:\n\n- INSUFFICIENT_FUNDS: the order would cost more than your available cash.\n- INSUFFICIENT_SHARES: you tried to sell more shares than you own and have not already offered for sale. Short selling is not allowed.\n- NO_LIQUIDITY: a market order found nobody on the other side.\n- Invalid price or quantity: a limit price must be a multiple of the tick size (₹0.05), and the quantity a whole number of lots.\n- Trading halted: an administrator has paused trading in that share.\n\nThe rejection reason is shown in the order's message and on the Orders page.",
+      "related": ["reserved-cash", "short-selling", "tick-lot-size"]
+    },
+    {
+      "id": "short-selling",
+      "category": "Orders",
+      "title": "Can I sell shares I don't own (short selling)?",
+      "keywords": ["short", "short selling", "short sell", "sell without owning", "sell shares i dont have", "sell more than i have", "sell more than i own", "sell shares i do not own", "bet against"],
+      "answer": "Short selling means selling shares you do not own, hoping to buy them back later at a lower price. In real markets it is allowed only under special rules, and it is risky: a share price can rise without limit, so the possible loss is unlimited.\n\nThis app does not allow short selling. You can only sell shares you hold, and the database itself refuses any sale that would make a holding negative.",
+      "related": ["order-rejected", "risk-return"]
+    },
+    {
+      "id": "average-price",
+      "category": "Portfolio",
+      "title": "What is my average buy price?",
+      "keywords": ["average price", "average cost", "avg price", "buy price", "cost basis", "purchase price"],
+      "answer": "Your average buy price is the total amount you paid for the shares you hold, divided by the number of shares.\n\nExample: you buy 10 shares at ₹100 and later 10 more at ₹120. You paid ₹2,200 for 20 shares, so your average price is ₹110.\n\nWhen you sell some shares, your average price does not change: the cost of the sold shares is removed at the average price (the average-cost method). The difference between the sale price and the average price is your realized profit or loss.",
+      "related": ["realized-unrealized-pnl", "averaging-down"]
+    },
+    {
+      "id": "realized-unrealized-pnl",
+      "category": "Portfolio",
+      "title": "Realized and unrealized profit and loss",
+      "keywords": ["pnl", "p&l", "profit and loss", "profit", "loss", "realized", "unrealized", "realised", "unrealised", "paper profit", "paper loss", "gain"],
+      "answer": "- Unrealized P&L (a paper profit or loss) is what you would gain or lose if you sold now: (current price - average buy price) x shares held. It changes with every price move.\n- Realized P&L is profit or loss you have locked in by actually selling: (sale price - average buy price) x shares sold. It no longer changes.\n\nA paper loss is not final until you sell, but it is still real money if the price never comes back. In this app both figures are on the Portfolio page, valued at SIMULATED prices.",
+      "related": ["average-price", "portfolio-equity"]
+    },
+    {
+      "id": "portfolio-equity",
+      "category": "Portfolio",
+      "title": "What is my total equity (portfolio value)?",
+      "keywords": ["equity", "total equity", "portfolio value", "net worth", "account value", "total value", "portfolio"],
+      "answer": "Total equity is everything your account is worth right now:\n\ncash (available + reserved) + the current market value of all the shares you hold.\n\nYour return is total equity compared with what you started with. In this app everyone starts with ₹1,00,000 of virtual money, and holdings are valued at the latest SIMULATED price.",
+      "related": ["realized-unrealized-pnl", "leaderboard"]
+    },
+    {
+      "id": "diversification",
+      "category": "Risk",
+      "title": "What is diversification?",
+      "keywords": ["diversification", "diversify", "diversified", "too many eggs", "spread risk", "how many stocks", "concentration", "concentrated"],
+      "answer": "Diversification means spreading your money over several investments so that one bad result cannot ruin you. If you own only one share and that company has a bad year, your whole portfolio suffers. If you own fifteen shares across different sectors, one bad company is a small part of the total.\n\nGood practice for beginners:\n- do not put a large part of your money in one share\n- spread over different sectors (banking, IT, consumer goods, pharma, ...)\n- remember that shares in the same sector often fall together\n\nDiversification reduces risk; it cannot remove it, because the whole market can fall.",
+      "related": ["position-sizing", "risk-return", "mutual-funds-etf"]
+    },
+    {
+      "id": "position-sizing",
+      "category": "Risk",
+      "title": "How much money should I put into one trade?",
+      "keywords": ["position size", "position sizing", "how much to invest", "how much money", "how many shares should", "how much should i buy", "money management", "risk per trade"],
+      "answer": "Position sizing means deciding how much of your money goes into one trade. It is one of the most important risk controls.\n\nCommon rules of thumb (not laws):\n- keep each holding a small part of your portfolio, for example no more than 5 to 10%\n- decide in advance how much you are willing to lose on a trade, and size the trade so that loss stays small compared with your account\n- never invest money you will need soon\n\nThe assistant's pros and cons warn you when an order uses more than half of your available cash, or when one share would make up more than a quarter of your portfolio.",
+      "related": ["diversification", "stop-loss", "risk-return"]
+    },
+    {
+      "id": "stop-loss",
+      "category": "Risk",
+      "title": "What is a stop-loss?",
+      "keywords": ["stop loss", "stoploss", "stop-loss", "stop order", "limit my loss", "cut loss", "cut losses", "exit plan"],
+      "answer": "A stop-loss is a plan, often an automatic order, to sell a share if its price falls to a level you chose in advance. For example: bought at ₹500, sell if it falls to ₹450. It caps the loss of a trade at roughly 10% (in a fast-falling market the actual sale price can be worse).\n\nThe value of a stop-loss is that you decide calmly before buying, instead of hoping while the price keeps falling.\n\nThis app does not offer automatic stop orders. You can still follow the discipline: write down your exit price before buying and place a sell order yourself if it is reached.",
+      "related": ["position-sizing", "emotions-fomo", "drawdown"]
+    },
+    {
+      "id": "volatility",
+      "category": "Analysis",
+      "title": "What is volatility?",
+      "keywords": ["volatility", "volatile", "risky stock", "price swings", "fluctuation", "standard deviation", "how risky"],
+      "answer": "Volatility measures how much a price swings. It is usually the standard deviation of daily price changes, scaled to a year (annualized) and shown as a percentage.\n\nRough guide for shares: below about 20% a year is calm, 20 to 35% is typical, above 35% means large swings. Higher volatility means bigger possible gains and bigger possible losses, and a higher chance of a sharp fall right after you buy.\n\nVolatility describes the past; it can change. The assistant calculates it from the last 30 days of SIMULATED prices.",
+      "related": ["drawdown", "risk-return", "how-prices-move"]
+    },
+    {
+      "id": "drawdown",
+      "category": "Analysis",
+      "title": "What is a drawdown?",
+      "keywords": ["drawdown", "max drawdown", "maximum drawdown", "fall from peak", "biggest fall", "peak to trough", "decline"],
+      "answer": "A drawdown is a fall from a previous peak. If a share rose to ₹200 and then fell to ₹150, the drawdown is 25%.\n\nThe maximum drawdown is the largest such fall over a period. It shows how painful holding the share has been at its worst moment, which helps you judge whether you could stay calm through a similar fall.\n\nRemember that recovering needs a bigger percentage rise: after a 50% fall, the price must double (+100%) to get back to the peak.",
+      "related": ["volatility", "stop-loss", "risk-return"]
+    },
+    {
+      "id": "moving-average",
+      "category": "Analysis",
+      "title": "What is a moving average?",
+      "keywords": ["moving average", "sma", "50 day average", "20 day average", "200 day average", "average line", "dma", "ema"],
+      "answer": "A moving average is the average closing price over the last N days, recalculated every day. A 50-day moving average smooths out daily noise and shows the direction of the price over recent months.\n\n- Price above its moving average: the price has been rising compared with recent weeks (an upward trend).\n- Price below: it has been falling (a downward trend).\n\nIt is a description of the past, not a prediction: prices often cross their averages back and forth. The assistant uses the 50-day average of SIMULATED prices to describe the trend.",
+      "related": ["trend", "candlestick"]
+    },
+    {
+      "id": "range-52w",
+      "category": "Analysis",
+      "title": "What are the 52-week high and low?",
+      "keywords": ["52 week", "52-week", "52 week high", "52 week low", "year high", "year low", "yearly range", "all time high"],
+      "answer": "The 52-week high and low are the highest and lowest prices of the past year. They show where today's price sits compared with the whole year.\n\n- Near the 52-week high: you pay more than at almost any time in the past year. Strong companies can keep making new highs, but the room for disappointment is larger.\n- Near the 52-week low: the share is cheaper than it has been all year, but a low price is not automatically a bargain: the price may be falling for a good reason.",
+      "related": ["trend", "how-to-research"]
+    },
+    {
+      "id": "trend",
+      "category": "Analysis",
+      "title": "What is a trend?",
+      "keywords": ["trend", "uptrend", "downtrend", "upward trend", "downward trend", "momentum", "trending", "falling knife"],
+      "answer": "A trend is the general direction of a price over weeks or months.\n\n- Uptrend: higher highs and higher lows; the price is usually above its moving average.\n- Downtrend: lower highs and lower lows; the price is usually below its moving average.\n\nTrends can continue for a long time, and they can also reverse without warning. Buying in a strong downtrend is sometimes called \"catching a falling knife\". No trend tells you what will happen tomorrow.",
+      "related": ["moving-average", "range-52w", "candlestick"]
+    },
+    {
+      "id": "candlestick",
+      "category": "Analysis",
+      "title": "How do I read a candlestick chart?",
+      "keywords": ["candlestick", "candle", "chart", "ohlc", "open high low close", "wick", "green candle", "red candle", "read the chart"],
+      "answer": "Each candle shows one time period (for example 1 minute or 1 day):\n\n- the body runs from the opening price to the closing price\n- the thin lines (wicks) reach the highest and lowest prices of the period\n- green: the price closed higher than it opened; red: it closed lower\n\nThe bars under the chart show volume: how many shares traded in each period. In this app you can switch the chart between 1m, 5m, 15m, 1h and 1d candles. All of them are SIMULATED data.",
+      "related": ["volume", "trend", "moving-average"]
+    },
+    {
+      "id": "volume",
+      "category": "Analysis",
+      "title": "What is trading volume?",
+      "keywords": ["volume", "trading volume", "how many shares traded", "most active", "activity"],
+      "answer": "Volume is the number of shares traded in a period. High volume means many people are trading the share; it usually comes with a narrow spread and easy buying and selling (good liquidity).\n\nA big price move on high volume is generally considered more meaningful than the same move on low volume, because many traders took part in it.",
+      "related": ["liquidity", "candlestick"]
+    },
+    {
+      "id": "liquidity",
+      "category": "Basics",
+      "title": "What is liquidity?",
+      "keywords": ["liquidity", "liquid", "illiquid", "easy to sell", "hard to sell", "thin market"],
+      "answer": "Liquidity is how easily you can buy or sell without moving the price much. A liquid share has many buyers and sellers, a narrow bid-ask spread and plenty of quantity at each price level.\n\nIn an illiquid share the spread is wide and a large order can push the price against you, so limit orders are especially important there.\n\nIn this app, the simulated market maker keeps buy and sell quotes in every share so that there is always some liquidity.",
+      "related": ["bid-ask-spread", "market-maker", "volume"]
+    },
+    {
+      "id": "market-cap",
+      "category": "Fundamentals",
+      "title": "What is market capitalization?",
+      "keywords": ["market cap", "market capitalization", "market capitalisation", "large cap", "mid cap", "small cap", "company size", "company value"],
+      "answer": "Market capitalization (market cap) is the total value of a company on the stock market: share price x total number of shares.\n\nCompanies are grouped by size into large caps (the biggest), mid caps and small caps. In India, SEBI's classification ranks companies by market cap: the top 100 are large caps, the next 150 mid caps, and the rest small caps.\n\nLarger companies are usually more stable; smaller ones can grow faster but are riskier and often less liquid. The 43 shares in this app are all large, well-known NSE companies.",
+      "related": ["pe-ratio", "index"]
+    },
+    {
+      "id": "pe-ratio",
+      "category": "Fundamentals",
+      "title": "What is the P/E ratio (and EPS)?",
+      "keywords": ["pe", "p/e", "pe ratio", "price to earnings", "eps", "earnings per share", "valuation", "overvalued", "undervalued", "expensive stock", "cheap stock"],
+      "answer": "- EPS (earnings per share) = the company's net profit / number of shares.\n- P/E ratio = share price / EPS. It tells you how many rupees investors pay for one rupee of yearly profit.\n\nExample: price ₹500, EPS ₹25, so P/E = 20.\n\nA high P/E means investors expect strong growth (or the share is expensive); a low P/E can mean the share is cheap, or that the company has problems. Compare P/E only between similar companies, and never use it alone.\n\nThis app does not have company financials, so it cannot show real P/E ratios.",
+      "related": ["how-to-research", "market-cap"]
+    },
+    {
+      "id": "dividend",
+      "category": "Fundamentals",
+      "title": "What is a dividend?",
+      "keywords": ["dividend", "dividends", "dividend yield", "payout", "income from shares", "record date", "ex dividend"],
+      "answer": "A dividend is part of a company's profit paid to shareholders, usually a fixed amount per share. Dividends are decided by the company's board and are never guaranteed: they can be cut or stopped.\n\nTo receive a dividend you must own the share before the cut-off (the record date; in practice you must buy before the ex-dividend date). On the ex-dividend date the share price usually drops by about the dividend amount.\n\nDividend yield = yearly dividend per share / share price. Dividends may be taxable; check the current rules.\n\nThis simulation does not pay dividends.",
+      "related": ["what-is-stock", "taxes"]
+    },
+    {
+      "id": "index",
+      "category": "Indian market",
+      "title": "What are the Nifty 50 and the Sensex?",
+      "keywords": ["nifty", "nifty 50", "sensex", "index", "indices", "benchmark", "market index", "bank nifty"],
+      "answer": "A stock market index tracks the combined price of a group of shares, to show how the market as a whole is doing.\n\n- Nifty 50: 50 large companies listed on the NSE.\n- Sensex: 30 large companies listed on the BSE.\n\nWhen people say \"the market is up 1% today\", they usually mean one of these indices. You cannot buy an index directly, but index funds and ETFs copy it.\n\nThis app shows SIMULATED prices for 43 large NSE companies; it does not calculate the real indices.",
+      "related": ["mutual-funds-etf", "market-cap", "bull-bear"]
+    },
+    {
+      "id": "bull-bear",
+      "category": "Basics",
+      "title": "What are bull and bear markets?",
+      "keywords": ["bull", "bear", "bull market", "bear market", "bullish", "bearish", "correction", "crash", "rally"],
+      "answer": "- A bull market is a long period of rising prices and optimism. Being bullish means expecting prices to rise.\n- A bear market is a long period of falling prices and pessimism; a common definition is a fall of 20% or more from a recent peak. Being bearish means expecting prices to fall.\n- A correction is a smaller fall, often defined as 10 to 20%.\n\nNobody can reliably predict when one turns into the other.",
+      "related": ["trend", "index", "emotions-fomo"]
+    },
+    {
+      "id": "ipo",
+      "category": "Indian market",
+      "title": "What is an IPO?",
+      "keywords": ["ipo", "initial public offering", "listing", "new issue", "listed", "going public"],
+      "answer": "An IPO (initial public offering) is when a company sells its shares to the public for the first time. Investors apply during the offer period; if more people apply than there are shares (oversubscription), shares are allotted by lottery or proportionately. After allotment the shares are listed on the exchange and trade like any other share.\n\nIn India IPOs are regulated by SEBI, and the company must publish a detailed offer document (the prospectus, or DRHP in draft form) explaining its business and risks.\n\nA popular IPO is not guaranteed to rise after listing. This app does not simulate IPOs.",
+      "related": ["sebi-regulator", "how-to-research"]
+    },
+    {
+      "id": "investing-vs-trading",
+      "category": "Strategy",
+      "title": "Long-term investing or trading?",
+      "keywords": ["investing", "trading", "investing vs trading", "long term", "short term", "intraday", "day trading", "swing trading", "buy and hold", "hold for long"],
+      "answer": "- Long-term investing: buying shares of good businesses and holding them for years, so that company growth and compounding do the work. Fewer decisions, lower costs.\n- Trading: buying and selling over days or minutes to profit from short-term price moves. It needs time, discipline and strict risk control, and costs (brokerage, taxes, spreads) add up quickly.\n\nStudies by market regulators, including SEBI, have found that most individuals who trade frequently, especially in intraday and derivatives trading, lose money. Many beginners do better with long-term investing, often through diversified funds.\n\nThis app is a safe place to try both with virtual money.",
+      "related": ["compounding", "mutual-funds-etf", "beginner-mistakes"]
+    },
+    {
+      "id": "compounding",
+      "category": "Strategy",
+      "title": "What is compounding?",
+      "keywords": ["compounding", "compound interest", "compound", "grow money", "returns on returns", "rule of 72"],
+      "answer": "Compounding means earning returns on your earlier returns. If ₹1,00,000 grows 10% a year, after one year it is ₹1,10,000; in the second year you earn 10% on ₹1,10,000, and so on. After 10 years it is about ₹2,59,000, not ₹2,00,000.\n\nRule of 72: 72 divided by the yearly return is roughly the number of years to double your money (at 12% a year, about 6 years).\n\nCompounding works best over long periods, which is why starting early and avoiding big losses matter so much.",
+      "related": ["investing-vs-trading", "drawdown"]
+    },
+    {
+      "id": "beginner-mistakes",
+      "category": "Strategy",
+      "title": "What are common beginner mistakes?",
+      "keywords": ["mistakes", "beginner mistakes", "common mistakes", "avoid", "what not to do", "tips for beginners", "beginner tips", "how to start", "advice for beginners"],
+      "answer": "Mistakes many beginners make:\n\n- buying on tips or hype without understanding the business\n- chasing a share right after it jumped (fear of missing out)\n- putting too much money into one share\n- selling in panic after a sharp fall, or refusing to sell a share that keeps falling\n- averaging down again and again without a reason\n- trading too often: costs and taxes eat the profits\n- using money needed for rent, fees or emergencies\n- having no plan for when to sell\n\nThe assistant's pros and cons point out several of these when you are about to place an order.",
+      "related": ["emotions-fomo", "position-sizing", "how-to-research"]
+    },
+    {
+      "id": "emotions-fomo",
+      "category": "Strategy",
+      "title": "FOMO, fear and panic selling",
+      "keywords": ["fomo", "fear of missing out", "panic", "panic selling", "fear", "greed", "emotion", "emotions", "psychology", "scared"],
+      "answer": "Emotions are the biggest enemy of most investors.\n\n- FOMO (fear of missing out) makes people buy after prices have already jumped.\n- Fear makes them sell after a sharp fall, often near the bottom, turning a temporary drop into a permanent loss.\n- Greed makes them hold too much of one share or ignore risk.\n\nWhat helps: decide your reason to buy, your position size and your exit plan before you trade; write them down; and do not check prices every few minutes. Practising with virtual money, as in this app, is a good way to notice your own reactions.",
+      "related": ["beginner-mistakes", "stop-loss", "paper-trading"]
+    },
+    {
+      "id": "averaging-down",
+      "category": "Strategy",
+      "title": "Is averaging down a good idea?",
+      "keywords": ["averaging down", "average down", "buy more when it falls", "lower my average", "buy the dip", "dip"],
+      "answer": "Averaging down means buying more of a share after its price fell, which lowers your average buy price.\n\nIt can make sense when you have checked that the company is still sound and the fall looks temporary. It is dangerous when it is done only to \"get back to even\": you put more money into the share that is already losing, and if it keeps falling the loss grows.\n\nA useful question: would I buy this share today if I did not already own it? If the answer is no, averaging down is probably a mistake.",
+      "related": ["average-price", "position-sizing", "beginner-mistakes"]
+    },
+    {
+      "id": "risk-return",
+      "category": "Risk",
+      "title": "Risk and return",
+      "keywords": ["risk", "return", "risk and return", "safe investment", "guaranteed return", "guaranteed", "can i lose money", "lose all my money", "how much can i earn", "safe stock"],
+      "answer": "Higher possible returns always come with higher risk. Shares have historically earned more than bank deposits over long periods, but their value can fall a lot in the short term, and an individual company can fail completely.\n\n- No share is guaranteed to rise.\n- Anyone promising guaranteed or very high returns is a warning sign.\n- The risk you can accept depends on how long you can leave the money invested and how you would react to a fall.\n\nIn this app the money is virtual, so you can learn how risk feels without losing real money.",
+      "related": ["volatility", "diversification", "investing-vs-trading"]
+    },
+    {
+      "id": "sebi-regulator",
+      "category": "Indian market",
+      "title": "Who regulates the stock market in India?",
+      "keywords": ["sebi", "regulator", "regulation", "securities and exchange board", "rules", "is it legal", "complaint", "scam", "fraud", "protect investors"],
+      "answer": "The Securities and Exchange Board of India (SEBI) regulates India's securities markets. It was given statutory powers by the SEBI Act, 1992. It registers and supervises stock exchanges, brokers, depositories and investment advisers, and makes rules to protect investors.\n\nSafety tips: deal only with SEBI-registered brokers and advisers, never share your login or OTP, and be suspicious of tips promising guaranteed profits (for example on social media or messaging groups). SEBI's investor complaint system is called SCORES.\n\nThis app is an educational simulation and is not regulated by SEBI.",
+      "related": ["demat-account", "stock-exchange"]
+    },
+    {
+      "id": "demat-account",
+      "category": "Indian market",
+      "title": "What are demat and trading accounts?",
+      "keywords": ["demat", "demat account", "trading account", "broker", "stockbroker", "open account", "how to start investing", "nsdl", "cdsl", "depository"],
+      "answer": "To buy real shares in India you need:\n\n- a trading account with a SEBI-registered stockbroker, which you use to place orders, and\n- a demat (dematerialized) account, which holds your shares electronically. Demat accounts are held with a depository participant (often the same broker); India's depositories are NSDL and CDSL.\n\nOpening them requires KYC (identity verification, including PAN). This app needs neither: it gives you a virtual account with ₹1,00,000 for practice.",
+      "related": ["sebi-regulator", "settlement-t1", "paper-trading"]
+    },
+    {
+      "id": "settlement-t1",
+      "category": "Indian market",
+      "title": "When do I actually get my shares (settlement)?",
+      "keywords": ["settlement", "t+1", "t+0", "t1", "when do i get shares", "get my shares", "receive my shares", "after buying", "when do i get money", "get my money", "delivery", "credited"],
+      "answer": "Settlement is the actual exchange of money and shares after a trade. Indian equity markets settle on T+1: the trade day plus one working day. Shares you buy reach your demat account, and money from a sale reaches your account, about one working day after the trade. SEBI has also been introducing an optional same-day (T+0) settlement for a limited set of shares.\n\nIn this app settlement is instant: cash and shares move in the same moment the trade happens.",
+      "related": ["demat-account", "market-hours"]
+    },
+    {
+      "id": "market-hours",
+      "category": "Indian market",
+      "title": "When is the Indian stock market open?",
+      "keywords": ["market hours", "market timing", "timings", "when does the market open", "opening time", "closing time", "trading hours", "pre open", "holiday", "weekend"],
+      "answer": "The normal trading session on the NSE and BSE runs from 9:15 am to 3:30 pm IST, Monday to Friday. A pre-open session from 9:00 to 9:15 am helps set the opening price. The exchanges are closed on weekends and on announced trading holidays.\n\nThe simulated market in this app trades around the clock, every day, so you can practise at any time.",
+      "related": ["settlement-t1", "circuit-limits"]
+    },
+    {
+      "id": "circuit-limits",
+      "category": "Indian market",
+      "title": "What are circuit limits?",
+      "keywords": ["circuit", "circuit limit", "upper circuit", "lower circuit", "price band", "circuit breaker", "trading halt", "halted"],
+      "answer": "Circuit limits stop prices from moving too far in one day.\n\n- Price bands: many individual shares may move at most 2%, 5%, 10% or 20% from the previous close in a day (shares that also trade in derivatives have different, dynamic limits). At the upper or lower limit (the circuit), the share can trade only at that price or within the band.\n- Market-wide circuit breakers: if a main index (Nifty 50 or Sensex) moves 10%, 15% or 20% in a day, trading in the whole market is halted for a while.\n\nThis app has no circuit limits, but an administrator can halt trading in a share.",
+      "related": ["market-hours", "volatility"]
+    },
+    {
+      "id": "taxes",
+      "category": "Indian market",
+      "title": "How are profits from shares taxed in India?",
+      "keywords": ["tax", "taxes", "capital gains", "stcg", "ltcg", "short term capital gains", "long term capital gains", "income tax", "stt", "securities transaction tax"],
+      "answer": "Profits from selling listed shares are capital gains:\n\n- short-term if you held the shares for 12 months or less\n- long-term if you held them for more than 12 months\n\nThe two are taxed at different rates, and long-term gains have an exemption up to a yearly limit. These rates and limits are changed by the Union Budget from time to time, so check the current rules on the Income Tax Department's website or with a tax professional. Trades on the exchange also pay Securities Transaction Tax (STT).\n\nThis simulation has no taxes or charges.",
+      "related": ["brokerage-fees", "dividend"]
+    },
+    {
+      "id": "brokerage-fees",
+      "category": "Indian market",
+      "title": "What charges are there on real trades?",
+      "keywords": ["brokerage", "fees", "charges", "commission", "cost of trading", "transaction charges", "gst", "stamp duty", "hidden charges"],
+      "answer": "A real share trade in India usually involves:\n\n- brokerage (the broker's fee; some brokers charge zero for delivery trades)\n- Securities Transaction Tax (STT)\n- exchange transaction charges and SEBI fees\n- GST on brokerage and charges\n- stamp duty on purchases\n- depository charges when you sell shares from your demat account\n\nEach is small, but frequent trading adds them up. Your broker's contract note lists them for every trade. This app has no fees, so real results would be slightly lower than results here.",
+      "related": ["taxes", "investing-vs-trading"]
+    },
+    {
+      "id": "mutual-funds-etf",
+      "category": "Strategy",
+      "title": "Mutual funds and ETFs: an easier start?",
+      "keywords": ["mutual fund", "mutual funds", "etf", "index fund", "sip", "systematic investment plan", "fund", "passive investing"],
+      "answer": "A mutual fund pools money from many investors and invests it in many shares (or bonds), managed by a professional fund manager. An index fund simply copies an index such as the Nifty 50, at low cost. An ETF (exchange-traded fund) is a fund whose units trade on the exchange like a share.\n\nFor beginners, funds give instant diversification. A SIP (systematic investment plan) invests a fixed amount every month, which spreads your buying over time.\n\nFunds still carry market risk, and they charge a yearly fee (the expense ratio). This app only simulates individual shares.",
+      "related": ["diversification", "index", "investing-vs-trading"]
+    },
+    {
+      "id": "how-to-research",
+      "category": "Fundamentals",
+      "title": "How should I research a company before buying?",
+      "keywords": ["research", "analyse", "analyze", "fundamental analysis", "how to choose", "how to pick", "pick a stock", "choose a stock", "good company", "annual report", "evaluate a company"],
+      "answer": "A simple checklist:\n\n1. Understand the business: what does it sell, to whom, and why do customers choose it?\n2. Results over several years: are sales and profits growing steadily?\n3. Debt: can the company comfortably pay its loans?\n4. Management and governance: is it trustworthy and open with shareholders?\n5. Valuation: is the price reasonable compared with its profits (P/E) and with similar companies?\n6. Risks: competition, regulation, dependence on one product or customer.\n\nSources: the company's annual report and results on the NSE/BSE websites and the company's investor-relations page. Price charts alone tell you what happened, not why.",
+      "related": ["pe-ratio", "market-cap", "beginner-mistakes"]
+    },
+    {
+      "id": "paper-trading",
+      "category": "Strategy",
+      "title": "Why practise with virtual money first?",
+      "keywords": ["paper trading", "virtual money", "practice", "practise", "simulator", "demo account", "virtual trading", "fake money", "learn trading"],
+      "answer": "Paper trading (trading with virtual money) lets you learn how orders, the order book, fills and profit and loss work without risking real money. You can test a strategy and, just as important, watch your own reactions to gains and losses.\n\nKeep its limits in mind: real trading has fees and taxes, real money feels very different, and this app's prices are SIMULATED, so a strategy that works here is not proven for real markets.",
+      "related": ["simulated-data", "emotions-fomo", "how-to-use-app"]
+    },
+    {
+      "id": "simulated-data",
+      "category": "Trading in this app",
+      "title": "What does SIMULATED DATA mean?",
+      "keywords": ["simulated", "simulated data", "simulation", "fake prices", "real prices", "real data", "is this real", "live prices", "real time data", "nse prices", "real market"],
+      "answer": "Every price in this app is generated by a computer model (a mean-reverting random walk), not taken from NSE or BSE. That is why every price is labelled SIMULATED DATA. The company names and symbols are real, but their prices here are not the real market prices.\n\nThe reason: real-time market data is licensed and costs money, and this project has a ₹0 budget. The app never presents simulated prices as real ones. The pros and cons the assistant shows are also based on this simulated history.",
+      "related": ["market-maker", "paper-trading", "assistant-how"]
+    },
+    {
+      "id": "market-maker",
+      "category": "Trading in this app",
+      "title": "Who is on the other side of my trades (SIMULATED LIQUIDITY)?",
+      "keywords": ["market maker", "simulated liquidity", "who sells to me", "who buys from me", "who is selling to me", "who is buying from me", "who is selling", "who is buying", "counterparty", "other side", "liquidity provider", "bot"],
+      "answer": "Your orders are matched against other users' orders and against a system market maker. The market maker is a special account that keeps two buy and two sell orders around the simulated price of every share, so you can always trade, even when no other user is online. Its orders are labelled SIMULATED LIQUIDITY.\n\nIt follows exactly the same rules as users: it must have the cash or shares, its money moves through the same ledger, and it cannot log in.",
+      "related": ["liquidity", "order-book", "simulated-data"]
+    },
+    {
+      "id": "how-to-use-app",
+      "category": "Trading in this app",
+      "title": "How do I buy or sell in this app?",
+      "keywords": ["how to buy", "how to sell", "how do i buy", "how do i sell", "place order", "place a trade", "how to trade", "how to use", "getting started", "first trade", "order ticket"],
+      "answer": "1. Open Trade (or click a share on the Markets or Instruments page).\n2. In the order ticket choose Buy or Sell, and Limit or Market.\n3. Enter the quantity (and, for a limit order, your price).\n4. Click \"Pros & cons\" to see the assistant's points for this order, or press Buy/Sell; if order confirmation is on (Settings), the confirmation window shows the pros and cons side by side.\n5. Confirm. You get a message when the order fills, and your orders, holdings and balance update live.\n\nYou can cancel open orders from the Open orders panel or the Orders page.",
+      "related": ["market-vs-limit", "cancel-order", "assistant-how"]
+    },
+    {
+      "id": "leaderboard",
+      "category": "Trading in this app",
+      "title": "How does the leaderboard work?",
+      "keywords": ["leaderboard", "rank", "ranking", "top traders", "competition", "my rank"],
+      "answer": "The leaderboard ranks traders by their percentage return on the starting virtual capital: (total equity - starting capital) / starting capital. It is recalculated every 30 seconds.\n\nOther users see only your display name, rank, return percentage and number of trades, never your money, holdings or orders. Your own detailed statistics are on the Portfolio page.",
+      "related": ["portfolio-equity", "realized-unrealized-pnl"]
+    },
+    {
+      "id": "assistant-how",
+      "category": "Trading in this app",
+      "title": "How does this assistant work?",
+      "keywords": ["assistant", "how does the assistant work", "are you ai", "are you a bot", "how accurate", "accuracy", "chatgpt", "who are you", "what can you do", "help"],
+      "answer": "This assistant has two parts:\n\n- Pros and cons for an order: calculated by exact rules from the share's past SIMULATED prices (trend, 52-week range, volatility, largest fall, today's move), the order book, and your own cash and holdings.\n- Answers to questions: taken from a built-in, hand-written beginner guide, plus live figures when you name a share (for example \"tell me about TCS\").\n\nIt does not use a large language model, does not predict prices and does not tell you what to buy. It is not 100% accurate: it can miss things a human analyst would consider, and it only knows the topics in its guide. Always make your own decision.",
+      "related": ["simulated-data", "how-to-use-app", "beginner-mistakes"]
+    }
+  ]
+}

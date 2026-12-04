@@ -12,12 +12,13 @@ import type { Candle } from '@/types/market';
 import { applyLivePrice, toChartBars, type ChartBar } from '@/utils/candles';
 
 const COLORS = {
-  background: '#11151A',
-  text: '#8994A3',
-  grid: '#1B222B',
-  border: '#252D38',
-  up: '#00C087',
-  down: '#F04452',
+  // Same values as the light-theme tokens in styles/index.css (the chart library needs literal colors).
+  background: '#FFFFFF',
+  text: '#5B6574',
+  grid: '#EEF1F5',
+  border: '#DCE1E8',
+  up: '#00774F',
+  down: '#C4243A',
 };
 
 interface CandlestickChartProps {

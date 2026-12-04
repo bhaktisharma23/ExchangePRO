@@ -113,7 +113,30 @@ New users have cash but no shares, so a system **market-maker** account (cannot 
 asks around every simulated price. It trades through exactly the same API, reservations, ledger and settlement
 as people, so it obeys the same rules. Its starting shares were issued once and audited.
 
-## 7. Operating it
+## 7. The beginner's assistant
+
+When Bob is about to buy, the order ticket shows the assistant's **pros and cons side by side**
+(`GET /api/v1/assistant/trade-insight`). `TradeInsightService` gathers the facts: one year of daily SIMULATED
+candles, the live order book and Bob's own portfolio. `PriceStatistics` then computes, with BigDecimal only:
+
+- the trend against the 50-day average;
+- the 52-week range;
+- volatility;
+- the largest fall.
+
+`TradeInsightRules`, a pure function, turns those facts into points such as "uses 62% of your available cash" or
+"price is 8.4% above its 50-day average; trends can reverse". It never says "buy" or "sell".
+
+The **"Ask AI" chat** (`POST /api/v1/assistant/ask`) works in four ways:
+
+1. It first recognises requests for predictions ("should I buy...?") and answers with guidance instead.
+2. If a stock is named, it answers with that stock's calculated figures.
+3. Otherwise it searches a hand-written 56-topic guide with a deterministic word and phrase score.
+4. If nothing scores high enough, it says it doesn't know.
+
+Every response carries the "not 100% accurate, not financial advice" disclaimer.
+
+## 8. Operating it
 
 - **Admin dashboard** (`/admin`): system health, ledger reconciliation (balances = ledger = open orders =
   positions), users (disabling signs someone out everywhere immediately), trading halts, every order and trade,
@@ -126,18 +149,18 @@ as people, so it obeys the same rules. Its starting shares were issued once and 
 - **Deployment**: `docker compose --profile app --profile monitoring up -d --build`; CI on GitHub Actions; backups
   with `scripts/backup-db.sh`.
 
-## 8. How we know it works
+## 9. How we know it works
 
 | Evidence | What it shows |
 |----------|---------------|
-| ~250 backend tests (unit + integration on real PostgreSQL, Kafka, Redis, WebSockets) | rules, money, events, security, isolation |
+| ~390 backend tests (unit + integration on real PostgreSQL, Kafka, Redis, WebSockets) | rules, money, events, security, isolation |
 | Differential fuzzing of the engine (150,000 random operations vs a reference) | matching correctness |
 | Concurrency tests | no double spending, no overselling, no duplicate orders, cash/shares conserved |
 | ~100 frontend tests | screens, order ticket, idempotent retries, real-time handling |
-| `scripts/e2e/verify.mjs` (48 checks against a running deployment, also on a fresh database) | the whole product end to end |
+| `scripts/e2e/verify.mjs` (54 checks against a running deployment; the first 48 also on a fresh database) | the whole product end to end |
 | k6 load test | 0 errors at ~108 req/s; books reconcile afterwards |
 
-## 9. The ideas worth remembering
+## 10. The ideas worth remembering
 
 1. **One source of truth** (PostgreSQL); memory, caches and events are copies that can be rebuilt.
 2. **One transaction per business action**, including its events (outbox) and audit record.

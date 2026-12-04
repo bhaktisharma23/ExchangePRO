@@ -96,7 +96,7 @@ function PreferencesPanel() {
             type="checkbox"
             checked={confirmOrders}
             onChange={(e) => set({ confirmOrders: e.target.checked })}
-            className="mt-0.5 accent-[#4c8dff]"
+            className="mt-0.5 accent-accent"
           />
           <span>
             Ask for confirmation before placing an order

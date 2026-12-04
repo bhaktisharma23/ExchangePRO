@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OrderForm } from './OrderForm';
 import { renderWithProviders } from '@/test/renderWithProviders';
@@ -8,12 +8,38 @@ import { useAuthStore } from '@/stores/authStore';
 import { usePreferences } from '@/stores/preferencesStore';
 import { useToastStore } from '@/stores/toastStore';
 import type { Order } from '@/types/trading';
+import type { TradeInsight } from '@/types/assistant';
 
 const order = (overrides: Partial<Order> = {}): Order => ({
   orderId: 'o-1', symbol: 'INFY', side: 'BUY', type: 'LIMIT', quantity: 3, limitPrice: '1500.0500', status: 'OPEN',
   filledQuantity: 0, openQuantity: 3, cancelledQuantity: 0, reservedAmount: '4500.1500',
   createdAt: '2026-11-29T10:00:00Z', updatedAt: '2026-11-29T10:00:00Z', ...overrides,
 });
+
+const INSIGHT_URL = '/api/v1/assistant/trade-insight?symbol=INFY&side=BUY&type=LIMIT&quantity=3&limitPrice=1500.05';
+
+const insight = (overrides: Partial<TradeInsight> = {}): TradeInsight => ({
+  symbol: 'INFY', side: 'BUY', type: 'LIMIT', quantity: 3, price: '1500.05', orderValue: '4500.15',
+  pros: [{ code: 'SMALL_POSITION', title: 'Small position size', detail: 'It uses only 4.50% of your available cash.' }],
+  cons: [
+    { code: 'NEAR_HIGH', title: 'Near its highest price', detail: 'The price is near the top of its range.' },
+    { code: 'HIGH_VOLATILITY', title: 'Large price swings', detail: 'Its volatility is 41.00% a year.' },
+  ],
+  statistics: {
+    days: 366, lastPrice: '1500.00', change30dPercent: '4.10', change90dPercent: '9.00', change365dPercent: '12.00',
+    sma20: '1490.00', sma50: '1460.00', vsSma50Percent: '2.74', volatilityPercent: '41.00', maxDrawdownPercent: '18.00',
+    high52w: '1520.00', low52w: '1100.00', rangePositionPercent: '95.24', upDays30Percent: '56.67',
+  },
+  basis: 'Based on 366 days of SIMULATED price history, the current order book and your own cash and holdings.',
+  source: { mode: 'SIMULATION', provider: 'EXCHANGE PRO simulator', label: 'SIMULATED DATA', realTime: false },
+  asOf: '2026-12-03T10:00:00Z',
+  disclaimer: 'This assistant is not 100% accurate and is not financial advice.',
+  ...overrides,
+});
+
+/** Only the order requests (the assistant's insight request is not an order). */
+const orderCalls = (fetchMock: { mock: { calls: unknown[][] } }) =>
+  fetchMock.mock.calls.filter((c) => String(c[0]).startsWith('/api/v1/orders'));
 
 function renderForm(props: Partial<Parameters<typeof OrderForm>[0]> = {}) {
   return renderWithProviders(
@@ -30,7 +56,10 @@ describe('OrderForm', () => {
   });
 
   it('prefills the best ask, shows the exact value, confirms and places the order with an Idempotency-Key', async () => {
-    const fetchMock = mockFetchRoutes({ 'POST /api/v1/orders': json(order(), 201) });
+    const fetchMock = mockFetchRoutes({
+      'POST /api/v1/orders': json(order(), 201),
+      [`GET ${INSIGHT_URL}`]: json(insight()),
+    });
     renderForm();
     const user = userEvent.setup();
 
@@ -41,12 +70,12 @@ describe('OrderForm', () => {
 
     await user.click(screen.getByRole('button', { name: 'Buy INFY' }));
     expect(screen.getByRole('dialog', { name: 'Confirm buy order' })).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled(); // nothing is sent before confirmation
+    expect(orderCalls(fetchMock)).toHaveLength(0); // no order is sent before confirmation
 
     await user.click(screen.getByRole('button', { name: 'Buy 3 INFY' }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    await waitFor(() => expect(orderCalls(fetchMock)).toHaveLength(1));
+    const init = orderCalls(fetchMock)[0]![1] as RequestInit;
     expect(JSON.parse(init.body as string)).toEqual({ symbol: 'INFY', side: 'BUY', type: 'LIMIT', quantity: 3, limitPrice: '1500.05' });
     expect(headerOf(init, 'Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
     await waitFor(() => expect(useToastStore.getState().toasts[0]?.title).toBe('Order placed'));
@@ -136,5 +165,40 @@ describe('OrderForm', () => {
     expect(JSON.parse((fetchMock.mock.calls[0]![1] as RequestInit).body as string)).toEqual({
       symbol: 'INFY', side: 'BUY', type: 'MARKET', quantity: 1,
     });
+  });
+  it("shows the assistant's pros and cons side by side in the confirmation, with the disclaimer", async () => {
+    mockFetchRoutes({ [`GET ${INSIGHT_URL}`]: json(insight()) });
+    renderForm();
+    const user = userEvent.setup();
+    await user.clear(screen.getByLabelText('Quantity'));
+    await user.type(screen.getByLabelText('Quantity'), '3');
+    await user.click(screen.getByRole('button', { name: 'Buy INFY' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Confirm buy order' });
+    expect(await within(dialog).findByRole('list', { name: 'Pros' })).toHaveTextContent('Small position size');
+    expect(within(dialog).getByRole('list', { name: 'Cons' })).toHaveTextContent('Near its highest price');
+    expect(within(dialog).getByText('Cons (2)')).toBeInTheDocument();
+    expect(within(dialog).getByText(/SIMULATED price history/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('note')).toHaveTextContent('not 100% accurate');
+  });
+
+  it('opens pros and cons on request, and places the order from there only when it is valid', async () => {
+    usePreferences.getState().set({ confirmOrders: false });
+    const url = '/api/v1/assistant/trade-insight?symbol=INFY&side=BUY&type=LIMIT&quantity=100&limitPrice=1500.05';
+    const fetchMock = mockFetchRoutes({
+      [`GET ${url}`]: json(insight({ quantity: 100, cons: [{ code: 'NOT_ENOUGH_CASH', title: 'Not enough cash', detail: 'x' }] })),
+    });
+    renderForm({ availableCash: '1000.0000' });
+    const user = userEvent.setup();
+    await user.clear(screen.getByLabelText('Quantity'));
+    await user.type(screen.getByLabelText('Quantity'), '100');
+    await user.click(screen.getByRole('button', { name: 'Pros & cons (AI Assistant)' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Pros & cons: buy 100 INFY' });
+    expect(await within(dialog).findByText('Not enough cash')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Buy 100 INFY' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(orderCalls(fetchMock)).toHaveLength(0);
   });
 });

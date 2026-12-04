@@ -5,6 +5,7 @@ import { MarketDataBadge } from '@/components/MarketDataBadge';
 import { InstrumentSearch } from '@/components/market/InstrumentSearch';
 import { NotificationsBell } from '@/components/trading/NotificationsBell';
 import { Toaster } from '@/components/ui/Toaster';
+import { AssistantChat } from '@/components/assistant/AssistantChat';
 import { useSystemStatus } from '@/hooks/useSystemStatus';
 import { useLogout } from '@/hooks/useAuthActions';
 import { useMyAccount } from '@/hooks/useAccount';
@@ -88,6 +89,7 @@ export function AppShell() {
         <NavLink to="/system" className="hover:text-fg">System status</NavLink>
       </footer>
       <Toaster />
+      {signedIn && <AssistantChat />}
     </div>
   );
 }

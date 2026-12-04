@@ -9,6 +9,10 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   tone?: 'default' | 'buy' | 'sell' | 'danger';
   busy?: boolean;
+  /** The confirm button is shown but cannot be pressed (e.g. the order is not valid). */
+  confirmDisabled?: boolean;
+  /** 'lg' is wide enough for two columns of content side by side. */
+  size?: 'md' | 'lg';
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -32,6 +36,8 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   tone = 'default',
   busy = false,
+  confirmDisabled = false,
+  size = 'md',
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -60,7 +66,9 @@ export function ConfirmDialog({
         e.preventDefault();
         if (!busy) onCancel();
       }}
-      className="m-auto w-[min(420px,calc(100vw-32px))] rounded-sm border border-line bg-surface-3 p-0 text-fg backdrop:bg-black/60"
+      className={`m-auto max-h-[calc(100vh-32px)] ${
+        size === 'lg' ? 'w-[min(720px,calc(100vw-32px))]' : 'w-[min(420px,calc(100vw-32px))]'
+      } rounded-sm border border-line bg-surface-3 p-0 text-fg backdrop:bg-black/30`}
     >
       <div className="border-b border-line px-4 py-3">
         <h2 id={titleId} className="text-sm font-semibold">
@@ -72,7 +80,14 @@ export function ConfirmDialog({
         <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
           {cancelLabel}
         </Button>
-        <Button type="button" onClick={onConfirm} loading={busy} className={toneClass[tone]} autoFocus>
+        <Button
+          type="button"
+          onClick={onConfirm}
+          loading={busy}
+          disabled={confirmDisabled}
+          className={toneClass[tone]}
+          autoFocus={!confirmDisabled}
+        >
           {confirmLabel}
         </Button>
       </div>

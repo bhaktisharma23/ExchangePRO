@@ -207,6 +207,21 @@ check('leaderboard exposes only display name, rank, return and trade count',
 wsA?.client.deactivate();
 wsB?.client.deactivate();
 
+section('AI Assistant (rule-based)');
+const insight = (await api('GET', `/api/v1/assistant/trade-insight?symbol=${encodeURIComponent(SYMBOL)}&side=BUY&type=MARKET&quantity=1`, B.token)).body;
+check('pros and cons are returned side by side for a BUY', Array.isArray(insight?.pros) && Array.isArray(insight?.cons)
+  && insight.pros.length + insight.cons.length > 0, `${insight?.pros?.length} pros / ${insight?.cons?.length} cons`);
+check('pros and cons are based on SIMULATED history and carry the disclaimer',
+  insight?.source?.label === 'SIMULATED DATA' && /not 100% accurate/.test(insight?.disclaimer ?? '') && /SIMULATED/.test(insight?.basis ?? ''));
+const holdingInsight = (await api('GET', `/api/v1/assistant/trade-insight?symbol=${encodeURIComponent(SYMBOL)}&side=SELL&type=MARKET&quantity=100000`, B.token)).body;
+check("a SELL larger than the user's holding is flagged", (holdingInsight?.cons ?? []).some((p) => p.code === 'NOT_ENOUGH_SHARES'));
+const kb = (await api('POST', '/api/v1/assistant/ask', B.token, { question: 'What is a limit order?' })).body;
+check('a beginner question is answered from the guide', kb?.kind === 'KNOWLEDGE' && kb?.title === 'What is a limit order?');
+const pick = (await api('POST', '/api/v1/assistant/ask', B.token, { question: `Should I buy ${SYMBOL}?` })).body;
+check('a request for a stock pick gets guidance, not a recommendation', pick?.kind === 'GUIDANCE');
+const unknown = (await api('POST', '/api/v1/assistant/ask', B.token, { question: 'who won the cricket match' })).body;
+check('an unrelated question gets "I don\'t know", not a guess', unknown?.kind === 'NOT_FOUND');
+
 section('Administration');
 if (!env.ADMIN_EMAIL || !env.ADMIN_PASSWORD) {
   check('admin credentials configured (ADMIN_EMAIL / ADMIN_PASSWORD)', false);

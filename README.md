@@ -93,6 +93,24 @@ This is a learning project, not a production system: see [Known limitations](#kn
   leaderboard, settings, notifications, system status.
 - Exact decimal arithmetic in the browser (BigInt): there is no floating-point money anywhere.
 
+**AI Assistant for beginners** (rule-based, ₹0: no language model)
+
+- **Pros and cons, side by side, for every buy or sell.** They appear in the order confirmation, and on demand
+  through "Pros & cons (AI Assistant)" in the order ticket. They are calculated from the stock's past SIMULATED
+  prices:
+  - trend against the 50-day average;
+  - position in the 52-week range;
+  - volatility, largest fall and today's move;
+  - the order book (spread, whether a limit order is likely to fill);
+  - the user's own cash and holdings (position size, concentration, profit or loss against the average price).
+- **"Ask AI" chat** answers stock-market questions:
+  - from a hand-written beginner guide of 56 topics: basics, orders, risk, analysis, the Indian market, this app;
+  - with live figures when a stock is named ("tell me about TCS").
+- **Honest by design:**
+  - it never predicts prices or picks stocks, and explains why when asked;
+  - it says "I don't know" instead of guessing;
+  - every answer carries the disclaimer that it is **not 100% accurate and not financial advice**.
+
 **Administration and operations**
 
 - Admin dashboard: system health, ledger reconciliation, users (disable/enable), trading halts, all orders and
@@ -334,7 +352,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 
 ### End-to-end verification of a running deployment
 
-`scripts/e2e/verify.mjs` drives the real system over HTTP and WebSocket. It makes 48 checks:
+`scripts/e2e/verify.mjs` drives the real system over HTTP and WebSocket. It makes 54 checks:
 
 - registration and the opening ledger entry;
 - market data;
@@ -342,6 +360,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 - market, limit and partial fills, idempotent replay and cancellation, with exact cash checks;
 - ledger and portfolio arithmetic;
 - private pushes and cross-user isolation;
+- the AI assistant: side-by-side pros and cons, guide answers, no stock picks, "I don't know";
 - admin functions: reconciliation, trading halt, disabling a user.
 
 ```bash
@@ -407,6 +426,15 @@ The development budget is ₹0, and real market data is licensed. Therefore:
   keep strict ordering.
 - The development setup has a single Kafka broker (replication factor 1), and Redis has no persistence (it holds
   only caches and counters).
+
+**AI Assistant**
+
+- It is rule-based, not a language model, so it only knows the topics in its guide (English only) and has no
+  memory of earlier questions.
+- It matched the right topic for about 84–90% of new phrasings it had not been tuned on (two test sets of 30
+  and 25 questions). The rest got "I don't know" or a closely related topic.
+- Its pros and cons describe the past of SIMULATED prices. They say nothing about real companies.
+- Assistant requests are not rate-limited (like other read endpoints).
 
 **Security and accounts**
 

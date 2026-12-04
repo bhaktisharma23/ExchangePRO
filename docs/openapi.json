@@ -357,6 +357,42 @@
         }
       }
     },
+    "/api/v1/assistant/ask": {
+      "post": {
+        "tags": [
+          "Assistant"
+        ],
+        "summary": "Answer a stock-market question from the built-in guide or SIMULATED market data",
+        "operationId": "ask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/users/me": {
       "get": {
         "tags": [
@@ -1226,6 +1262,109 @@
         ]
       }
     },
+    "/api/v1/assistant/trade-insight": {
+      "get": {
+        "tags": [
+          "Assistant"
+        ],
+        "summary": "Pros and cons of an intended order, from SIMULATED price history and the user's account",
+        "operationId": "tradeInsight",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "side",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "BUY",
+                "SELL"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MARKET",
+                "LIMIT"
+              ]
+            }
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limitPrice",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradeInsight"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/assistant/topics": {
+      "get": {
+        "tags": [
+          "Assistant"
+        ],
+        "summary": "Topics of the built-in beginner guide",
+        "operationId": "topics",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -1921,6 +2060,91 @@
           "password"
         ]
       },
+      "AskRequest": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 0
+          },
+          "topicId": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 0
+          }
+        }
+      },
+      "Answer": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "KNOWLEDGE",
+              "MARKET_DATA",
+              "GUIDANCE",
+              "NOT_FOUND"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopicRef"
+            }
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MarketDataSource"
+          },
+          "disclaimer": {
+            "type": "string"
+          }
+        }
+      },
+      "MarketDataSource": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "SIMULATION",
+              "REAL"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "realTime": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TopicRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          }
+        }
+      },
       "UpdateProfileRequest": {
         "type": "object",
         "properties": {
@@ -2155,27 +2379,6 @@
           },
           "realizedPnl": {
             "type": "number"
-          }
-        }
-      },
-      "MarketDataSource": {
-        "type": "object",
-        "properties": {
-          "mode": {
-            "type": "string",
-            "enum": [
-              "SIMULATION",
-              "REAL"
-            ]
-          },
-          "provider": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "realTime": {
-            "type": "boolean"
           }
         }
       },
@@ -2673,6 +2876,148 @@
           "totalPages": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "Point": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "PriceStatistics": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastPrice": {
+            "type": "number"
+          },
+          "change30dPercent": {
+            "type": "number"
+          },
+          "change90dPercent": {
+            "type": "number"
+          },
+          "change365dPercent": {
+            "type": "number"
+          },
+          "sma20": {
+            "type": "number"
+          },
+          "sma50": {
+            "type": "number"
+          },
+          "vsSma50Percent": {
+            "type": "number"
+          },
+          "volatilityPercent": {
+            "type": "number"
+          },
+          "maxDrawdownPercent": {
+            "type": "number"
+          },
+          "high52w": {
+            "type": "number"
+          },
+          "low52w": {
+            "type": "number"
+          },
+          "rangePositionPercent": {
+            "type": "number"
+          },
+          "upDays30Percent": {
+            "type": "number"
+          }
+        }
+      },
+      "TradeInsight": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "MARKET",
+              "LIMIT"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "price": {
+            "type": "number"
+          },
+          "orderValue": {
+            "type": "number"
+          },
+          "pros": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            }
+          },
+          "cons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            }
+          },
+          "statistics": {
+            "$ref": "#/components/schemas/PriceStatistics"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MarketDataSource"
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disclaimer": {
+            "type": "string"
+          }
+        }
+      },
+      "TopicsResponse": {
+        "type": "object",
+        "properties": {
+          "starters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopicRef"
+            }
+          },
+          "all": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopicRef"
+            }
+          },
+          "disclaimer": {
+            "type": "string"
           }
         }
       },

@@ -1,7 +1,7 @@
 # EXCHANGE PRO — API reference
 
 - **Machine-readable spec:** [`openapi.json`](openapi.json) (OpenAPI 3.1, exported from the running backend in
-  Phase 10; 40 operations). Interactive: `http://localhost:8080/swagger-ui.html` when `API_DOCS_ENABLED=true`
+  Phase 10, refreshed with the assistant; 43 operations). Interactive: `http://localhost:8080/swagger-ui.html` when `API_DOCS_ENABLED=true`
   (default in development, off in the Docker deployment). Click **Authorize** and paste an access token.
 - **Base path:** `/api/v1`. JSON everywhere. **Money and prices are decimal strings** (`"1500.0500"`), never JSON
   numbers. Times are ISO-8601 UTC.
@@ -78,6 +78,14 @@ curl -X POST http://localhost:8080/api/v1/orders \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "Idempotency-Key: $(uuidgen)" \
   -d '{"symbol":"INFY","side":"BUY","type":"LIMIT","quantity":10,"limitPrice":"1500.05"}'
 ```
+
+## Assistant (beginner's guide; rule-based, no language model)
+
+| Method | Path | Notes |
+|--------|------|-------|
+| GET | `/assistant/trade-insight?symbol&side=BUY\|SELL&type=LIMIT\|MARKET&quantity&limitPrice?` | `{price, orderValue, pros[], cons[], statistics, basis, source, disclaimer}`; each point `{code, title, detail}`; calculated from SIMULATED price history, the order book and the caller's own account (administrators: market points only) |
+| POST | `/assistant/ask` `{question}` or `{topicId}` | `{kind: KNOWLEDGE\|MARKET_DATA\|GUIDANCE\|NOT_FOUND, title, answer, related[], symbol?, source?, disclaimer}`; question at most 500 characters; requests for predictions or picks get `GUIDANCE`, never a recommendation |
+| GET | `/assistant/topics` | starter topics and all topics of the guide |
 
 ## Administration (role ADMIN)
 
